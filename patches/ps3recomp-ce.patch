@@ -745,6 +745,85 @@ index 1c3d4c5..74c4abc 100644
      return CELL_OK;
  }
  
+diff --git a/libs/system/cellSaveData.c b/libs/system/cellSaveData.c
+index 9bc62f8..3967fe6 100644
+--- a/libs/system/cellSaveData.c
++++ b/libs/system/cellSaveData.c
+@@ -12,6 +12,7 @@
+ #include "ps3emu/guest_call.h"
+ #include "../../runtime/ppu/ppu_memory.h"
+ #include "../../runtime/memory/vm.h"
++#include <stddef.h>
+ #include <stdio.h>
+ #include <string.h>
+ #include <stdlib.h>
+@@ -1503,6 +1504,52 @@ s32 cellSaveDataFixedLoad2(u32 version, CellSaveDataSetList* setList,
+     return savedata_fixed(0, setList, setBuf, funcFixed, funcStat, funcFile, userdata);
+ }
+ 
++/* A title's own save menu calls this from funcFixed for each listed directory,
++ * and shows the date and the detail text. Unregistered, the import answered
++ * CELL_OK with nothing written, and every save had an empty line. Any output
++ * may be NULL. Layouts: CellSaveDataDirStat (56 bytes) and
++ * CellSaveDataSystemFileParam (1552), big endian. */
++s32 cellSaveDataGetListItem(u32 dirName, u32 dir, u32 sysFileParam, u32 bind, u32 sizeKB)
++{
++    if (!dirName) return CELL_SAVEDATA_ERROR_PARAM;
++    char name[CELL_SAVEDATA_DIRNAME_SIZE] = {0};
++    const size_t len = strnlen((const char*)vm_base + dirName, sizeof name);
++    if (!len || len == sizeof name) return CELL_SAVEDATA_ERROR_PARAM;
++    memcpy(name, vm_base + dirName, len);
++    if (strchr(name, '/') || strchr(name, '\\') || !strcmp(name, ".") || !strcmp(name, ".."))
++        return CELL_SAVEDATA_ERROR_PARAM;
++    char path[1024];
++    build_save_path(path, sizeof path, name);
++    if (!dir_has_save(path)) return CELL_SAVEDATA_ERROR_NODATA;
++    if (dir) {
++        /* The SFO's times: every save rewrites it, where a directory's own
++         * time does not move when a file in it is overwritten. */
++        char sfo[1100];
++        snprintf(sfo, sizeof sfo, "%s/PARAM.SFO", path);
++        HOST_STAT_T st;
++        memset(&st, 0, sizeof st);
++        HOST_STAT(sfo, &st);
++        vm_write64(dir + 0,  (u64)st.st_atime);
++        vm_write64(dir + 8,  (u64)st.st_mtime);
++        vm_write64(dir + 16, (u64)st.st_ctime);
++        memcpy(vm_base + dir + 24, name, sizeof name);
++    }
++    if (sysFileParam) {
++        CellSaveDataSystemFileParam param;
++        read_param_sfo(path, &param);
++        const u32 attribute = param.attribute;
++        memcpy(vm_base + sysFileParam, &param, sizeof param);
++        vm_write32(sysFileParam + (u32)offsetof(CellSaveDataSystemFileParam, attribute), attribute);
++    }
++    if (bind) vm_write32(bind, 0);
++    if (sizeKB) {
++        u32 kb = 0;
++        enumerate_save_files(path, NULL, 0, &kb);
++        vm_write32(sizeKB, kb + 35u);   /* as StatGet's sizeKB (savedata_execute_run) */
++    }
++    return CELL_OK;
++}
++
+ /* ListAutoLoad and ListAutoSave differ only in direction: funcFixed picks the
+  * directory, then the usual stat/file callbacks run on it. */
+ static s32 savedata_list_auto(int is_save, u32 version, u32 errDialog,
+diff --git a/libs/system/cellSaveData.h b/libs/system/cellSaveData.h
+index 3a9d274..768f318 100644
+--- a/libs/system/cellSaveData.h
++++ b/libs/system/cellSaveData.h
+@@ -338,6 +338,9 @@ s32 cellSaveDataAutoLoad2(u32 version, const char* dirName,
+ 
+ s32 cellSaveDataDelete2(u32 container);
+ 
++/* From a list or fixed callback: what the save `dirName` holds. Guest addresses. */
++s32 cellSaveDataGetListItem(u32 dirName, u32 dir, u32 sysFileParam, u32 bind, u32 sizeKB);
++
+ /* Old / non-_2 variants from earlier SDK builds — same semantics. */
+ s32 cellSaveDataAutoSave(u32 version, const char* dirName,
+                           u32 errDialog,
 diff --git a/libs/video/cellGcmSys.c b/libs/video/cellGcmSys.c
 index 5fc16a6..c81c499 100644
 --- a/libs/video/cellGcmSys.c

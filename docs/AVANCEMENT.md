@@ -9,6 +9,7 @@ Machine de test : Ryzen 5 5500, RX 7600, 16 Go, Windows 11.
 - Clavier : flèches, Z = croix, X = rond, A = carré, S = triangle, Entrée = Start
 - 35 jobs SPU recompilés en natif, exécutés sur plusieurs fils
 - Début du jeu jouable jusqu'à Yongen-Jaya, manette PS4 et clavier
+- Sauvegarder, quitter et recharger sa partie ; le menu affiche la bonne date, le nom et le temps de jeu
 - Démarrage direct au menu, cache de shaders préparé au lancement
 
 ## Performance au menu
@@ -58,5 +59,6 @@ ses données. Vue sur un SSD externe en USB, avant et après ce changement.
 ## Reste à faire
 
 - Avancer plus loin dans l'histoire et corriger ce qui apparaît
-- Fonctions système sans implémentation : `cellSail`, polices, clavier japonais (`cellImeJp`), en ligne
+- Fonctions système sans implémentation : `cellSail`, polices, clavier japonais (`cellImeJp`, 7 fonctions appelées à la saisie
+  du nom), conversions `UTF8toSJIS` et `SJIStoUCS2` au même endroit, en ligne
 - Traduction française (fichier `mod.cpk`) une fois le jeu jouable
