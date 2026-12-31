@@ -26,7 +26,8 @@ static void onexit_dump(void){ if(g_c) dumpctx(g_c); }
 static void entry(spu_context* c){ g_c=c; spu_interp_run_until(c, 0x1000, 0x3FF00); }
 /* RIG_FRAME=<file>: a SPURS_JQ_FRAMEDUMP recording through the queue's lanes, RIG_LOOPS
  * times; prints the time per pass and a digest of the memory after each. */
-#ifdef _WIN32
+#if defined(_WIN32) && __has_include(<zlib.h>)
+#define RIG_HAVE_ZLIB 1
 #include <zlib.h>
 extern int32_t _cellSpursCreateJobQueue(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
 extern int32_t _cellSpursJobQueuePort2CopyPushJobBody(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
@@ -65,7 +66,7 @@ static int rig_frame(const char* path)
 /* P5_RIG=<mem.bin>: replays a captured SPURS job instead of booting. */
 int p5_rig(const char* path)
 {
-#ifdef _WIN32
+#ifdef RIG_HAVE_ZLIB
   { const char* e=getenv("RIG_FRAME"); if (e) return rig_frame(e); }
 #endif
   uint32_t jh[2], h[2]; FILE* f = fopen(path, "rb"); if (!f) return 1; fread(jh,4,2,f);

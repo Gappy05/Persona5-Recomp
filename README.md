@@ -1,36 +1,105 @@
-# Persona 5 Recomp
+<h1 align="center">Persona 5 Recomp</h1>
 
-Recompilation statique de *Persona 5* (PS3, BLES02247) en programme Windows natif,
-avec [ps3recomp-ce](https://github.com/dysasm/ps3recomp-ce).
+<p align="center">
+  <img src="https://upload.wikimedia.org/wikipedia/en/b/b0/Persona_5_cover_art.jpg" alt="Jaquette de Persona 5" width="230" />
+</p>
 
-**Aucun fichier du jeu n'est dans ce dépôt**, ni le code généré à partir de l'EBOOT.
-Il faut son propre disque pour les régénérer.
+<p align="center"><b>Persona 5 (PS3) en jeu Windows natif, sans émulateur.</b></p>
 
-## Documentation
+<p align="center">
+  <a href="#installation">Installation</a> ·
+  <a href="#où-en-est-le-jeu">Où en est le jeu</a> ·
+  <a href="#touches">Touches</a> ·
+  <a href="#réglages">Réglages</a> ·
+  <a href="#sauvegardes">Sauvegardes</a> ·
+  <a href="#ça-ne-marche-pas">Ça ne marche pas</a>
+</p>
 
-- [Avancement et reste à faire](docs/AVANCEMENT.md)
-- [Reconstruire le projet](docs/RECONSTRUIRE.md)
+Le code PS3 du jeu est converti en C++, puis compilé pour Windows. Le rendu passe par Direct3D 12.
+
+Le jeu n'est pas fourni : il vous faut votre propre disque européen (`BLES02247`). Les autres versions ne sont pas prises en charge.
+
+## Installation
+
+Il vous faut :
+
+- Windows 10 ou 11 en 64 bits, avec un processeur AVX2 et une carte graphique Direct3D 12
+- 40 Go libres, en plus de l'ISO
+- l'ISO **déchiffrée** de votre disque
+- [Git](https://git-scm.com/download/win) et [Python 3.10 ou plus récent](https://www.python.org/downloads/)
+
+Ouvrez PowerShell et lancez, avec le chemin de votre ISO :
+
+```powershell
+git clone https://github.com/Gappy05/Persona5-Recomp
+cd Persona5-Recomp
+powershell -ExecutionPolicy Bypass -File installer.ps1 -Iso "D:\Persona 5.iso"
+```
+
+Le script télécharge ses outils, extrait le disque et compile le jeu. Rien n'est installé dans Windows, tout reste dans le dossier `travail`. En cas de coupure, relancez la même commande.
+
+Pour jouer, ouvrez `travail\jeu\LANCER.bat`. Au premier lancement, le jeu installe ses données (4,7 Go) : l'écran peut rester noir quelques minutes.
+
+## Où en est le jeu
+
+L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : attendez-vous à des bugs, et gardez plusieurs sauvegardes.
+
+| Scène | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
+|---|---|---|
+| Menu principal | 60 à 70 FPS | 94 à 110 FPS |
+| Palais du début | 90 FPS | pas testé |
+| Tokyo | 50 FPS | pas testé |
+
+La suite est dans [Avancement](docs/AVANCEMENT.md).
+
+## Touches
+
+| Manette PS3 | Clavier |
+|---|---|
+| Croix, rond, carré, triangle | Z, X, A, S |
+| Croix directionnelle et stick gauche | flèches |
+| L1, R1 | Q, W |
+| L2, R2 | 1, 2 |
+| Start, Select | Entrée, Tab |
+
+**F3** affiche ou cache les FPS. **Échap ferme le jeu tout de suite**, sans confirmation.
+
+Le stick droit n'existe pas au clavier, une manette est donc préférable. Les manettes Xbox sont reconnues. Avec la version compilée par `installer.ps1`, une manette PS4 ou PS5 doit passer par un outil comme DS4Windows.
+
+## Réglages
+
+Ajoutez ces lignes dans `LANCER.bat`, sous `set "PS3_VERBOSE=0"` :
+
+| Ligne | Effet |
+|---|---|
+| `set "RSX_DISPLAY=borderless"` | plein écran sans bordure |
+| `set "RSX_SCALE=2"` | double la résolution du rendu |
+| `set "P5_AUTOBOOT=0"` | garde les logos et l'intro au démarrage |
+| `set "P5_OVERLAY=0"` | cache les FPS au démarrage |
+
+## Sauvegardes
+
+Elles sont dans `travail\jeu\hdd0\home\00000001\savedata`. Copiez ce dossier avant de changer de version.
+
+## Ça ne marche pas
+
+- **L'ISO est refusée :** elle est sans doute encore chiffrée. Il faut la déchiffrer avec la clé de votre disque.
+- **L'installation s'arrête :** relancez la même commande.
+- **Le jeu plante :** ouvrez une [issue](https://github.com/Gappy05/Persona5-Recomp/issues) avec votre carte graphique, l'endroit du plantage et les fichiers du dossier `travail\jeu\logs`. N'envoyez aucun fichier du jeu.
+
+## Participer
+
+- [Reconstruire le projet à la main](docs/RECONSTRUIRE.md), sous Windows ou Linux
 - [Déboguer, outils et pièges connus](docs/DEBOGUER.md)
 
-## Contenu
+Le code du port est dans `port/`, les corrections du toolkit dans `patches/`.
 
-- `port/` : le projet du jeu (démarrage, fonctions système manquantes, overlay FPS, rapport de plantage, relecture de jobs SPU)
-- `port/lift_jobs.py` : recompile les 35 programmes SPU bruts de l'EBOOT
-- `patches/ps3recomp-ce.patch` : corrections du toolkit, à appliquer sur le commit indiqué ci-dessous
-- `outils/` : compilation croisée Linux vers Windows et empaquetage (les chemins sont à adapter)
-- `lanceur/` : le `.bat` de lancement
-
-## Corrections principales du toolkit
-
-- **Brouillard RSX** : `fog.y` est maintenant le facteur de brouillard (modes linéaire, exp, exp2) et non plus la distance. Sans ça, l'écran-titre était entièrement blanc.
-- **Jobs SPURS JobQueue** : `dmaTag` de 0 à 2, chargement en 0x1000, pointeur d'interface du CRT, jobs recompilés retrouvés par leur adresse.
-- **MinGW** : variables locales aux threads, relocalisation (ASLR), en-têtes D3D12.
-- **Manettes** : SDL3 lié statiquement.
-
-Touche **F3** : afficher ou masquer l'overlay.
-
-## Crédits
+## Crédits et licence
 
 - [Gappy05](https://github.com/Gappy05) : porteur du projet
+- [chenetulipe](https://github.com/chenetulipe) : compilation Windows et installateur
 - Claude (Anthropic) : code et corrections
-- [ps3recomp-ce](https://github.com/dysasm/ps3recomp-ce) : toolkit de recompilation
+- [ps3recomp-ce](https://github.com/dysasm/ps3recomp-ce) : toolkit de recompilation, licence MIT, Copyright (c) 2026 Ned Heller / sp00nznet and the ps3recomp-ce Contributors
+- [Persona2-PSP-Recomp](https://github.com/Saumayd/Persona2-PSP-Recomp) : inspiration pour la présentation
+
+Le code de ce dépôt est sous [licence MIT](LICENSE). Persona 5 et sa jaquette appartiennent à ATLUS et SEGA. Ce projet n'est lié ni à l'un ni à l'autre.

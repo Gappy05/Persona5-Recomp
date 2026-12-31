@@ -3,6 +3,13 @@
 Testé depuis Ubuntu (clang 18.1.3, mingw-w64 GCC 13 posix, CMake et Ninja) vers Windows 11.
 Dans la suite, `$W` est le dossier de travail.
 
+**Sous Windows, sans Linux** : `installer.ps1`, à la racine du dépôt, fait toutes les étapes ci-dessous
+avec WinLibs (GCC 16.2, clang 23.1.3, en-têtes MinGW-w64 14) et `outils/mingw-natif.cmake`. Différences :
+
+- `DirectX-Headers` n'est pas nécessaire, les en-têtes D3D12 de MinGW-w64 14 suffisent ;
+- SDL3 et zlib ne sont pas inclus : manettes XInput (Xbox) seulement, pas de captures compressées ;
+- FFmpeg est chargé à l'exécution (`PS3RECOMP_FFMPEG_RUNTIME`).
+
 ## 1. Ce qu'il faut
 
 | Élément | Où | Remarque |
@@ -88,3 +95,10 @@ Le `.bat` règle aussi `PS3RECOMP_REMAP_FLAT=1`, `RSX_ENCODE_THREAD=1` et `SPU_F
 retrouver les mêmes performances.
 
 Le `.bat` crée le reste (`hdd0`, `hdd1`, `logs`, `shaders`).
+
+## 6. Corrections principales du toolkit
+
+- **Brouillard RSX** : `fog.y` est maintenant le facteur de brouillard (modes linéaire, exp, exp2) et non plus la distance. Sans ça, l'écran-titre était entièrement blanc.
+- **Jobs SPURS JobQueue** : `dmaTag` de 0 à 2, chargement en 0x1000, pointeur d'interface du CRT, jobs recompilés retrouvés par leur adresse.
+- **MinGW** : variables locales aux threads, relocalisation (ASLR), en-têtes D3D12.
+- **Manettes** : SDL3 lié statiquement.
