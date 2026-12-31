@@ -58,13 +58,14 @@ La suite est dans [Avancement](docs/AVANCEMENT.md).
 |---|---|
 | Croix, rond, carré, triangle | Z, X, A, S |
 | Croix directionnelle et stick gauche | flèches |
+| Stick droit (caméra) | I, J, K, L |
 | L1, R1 | Q, W |
 | L2, R2 | 1, 2 |
 | Start, Select | Entrée, Tab |
 
 **F3** affiche ou cache les FPS. **Échap ferme le jeu tout de suite**, sans confirmation.
 
-Le stick droit n'existe pas au clavier, une manette est donc préférable. Les manettes Xbox sont reconnues. Avec la version compilée par `installer.ps1`, une manette PS4 ou PS5 doit passer par un outil comme DS4Windows.
+Le clavier marche aussi quand une manette est branchée. Les manettes Xbox sont reconnues. Avec la version compilée par `installer.ps1`, une manette PS4 ou PS5 doit passer par un outil comme DS4Windows.
 
 ## Réglages
 

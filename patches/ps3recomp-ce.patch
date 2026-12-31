@@ -32,10 +32,44 @@ index 0e946ff..b34da82 100644
  static int audio_com_ready(void)
  {
 diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
-index 083ab62..400b767 100644
+index 083ab62..e95d08a 100644
 --- a/libs/input/cellPad.c
 +++ b/libs/input/cellPad.c
-@@ -375,6 +375,8 @@ static int pad_key_down(int key)
+@@ -126,7 +126,32 @@ static int s_pad_use_sdl;
+ #define PAD_TRIGGER_THRESHOLD 30
+ 
+ /* A stick axis (-32768..32767, up/left negative) to 0-255 centred on 128,
+- * with a deadzone. */
++ * with a deadzone. (pad_stick_to_u8, below.) */
++/* A whole stick to a DualShock 3's range. The dead zone is taken from the
++ * stick's distance to its centre, not axis by axis: with 24% cut from each
++ * axis, a stick held at full tilt but a little off the axis reported 85 to 93%
++ * of it, and Persona 5 went from running to walking and back as the thumb
++ * drifted. Full tilt is reached at PAD_STICK_OUTER, since worn sticks do not
++ * reach 32767, and the diagonals reach further than a circle, as on a
++ * DualShock 3. y points down when positive. */
++#define PAD_STICK_INNER  0.12f
++#define PAD_STICK_OUTER  0.90f
++static void pad_stick_pair_to_u8(int rx, int ry, u8* ox, u8* oy)
++{
++    const float x = (float)rx / 32767.0f, y = (float)ry / 32767.0f;
++    const float m = sqrtf(x * x + y * y);
++    *ox = *oy = 128;
++    if (m <= PAD_STICK_INNER) return;
++    float r = (m - PAD_STICK_INNER) / (PAD_STICK_OUTER - PAD_STICK_INNER);
++    if (r > 1.0f) r = 1.0f;
++    const float ax = fabsf(x), ay = fabsf(y);
++    r *= 1.0f + 0.3f * (ax < ay ? ax / ay : ay / ax);
++    float px = 128.0f + x / m * r * 127.0f, py = 128.0f + y / m * r * 127.0f;
++    if (r >= 0.999f && ax > 4.0f * ay) px = x > 0 ? 255.0f : 0.0f;
++    if (r >= 0.999f && ay > 4.0f * ax) py = y > 0 ? 255.0f : 0.0f;
++    *ox = (u8)(px < 0.0f ? 0.0f : px > 255.0f ? 255.0f : px + 0.5f);
++    *oy = (u8)(py < 0.0f ? 0.0f : py > 255.0f ? 255.0f : py + 0.5f);
++}
+ static inline u8 pad_stick_to_u8(int raw, int deadzone)
+ {
+     float normalized;
+@@ -375,6 +400,8 @@ static int pad_key_down(int key)
  #define PADKEY_TAB SDL_SCANCODE_TAB
  #endif
  
@@ -44,7 +78,47 @@ index 083ab62..400b767 100644
  #if !PAD_KEYBOARD_METAL
  static void pad_poll_keyboard(void)
  {
-@@ -1431,6 +1433,18 @@ static void pad_merge_hosts(void)
+@@ -433,6 +460,11 @@ static void pad_poll_keyboard(void)
+     hs->analog_ly = (u8)((btns & CELL_PAD_CTRL_UP) ? 0 :
+                          (btns & CELL_PAD_CTRL_DOWN) ? 255 : 128);
+     hs->analog_rx = hs->analog_ry = 128;
++#ifdef _WIN32
++    /* The camera: I J K L. */
++    hs->analog_rx = (u8)(pad_key_down('J') ? 0 : pad_key_down('L') ? 255 : 128);
++    hs->analog_ry = (u8)(pad_key_down('I') ? 0 : pad_key_down('K') ? 255 : 128);
++#endif
+     hs->trigger_l2 = (u8)((btns & CELL_PAD_CTRL_L2) ? 255 : 0);
+     hs->trigger_r2 = (u8)((btns & CELL_PAD_CTRL_R2) ? 255 : 0);
+ 
+@@ -551,10 +583,8 @@ static void pad_poll_xinput(void)
+          * 128 (256 - x), NOT 255 - x: the latter turns a centered stick into 127,
+          * whose bits (0x7F) alias SELECT+START and can make the guest self-exit.
+          * (via sagemono, PR #42) */
+-        s_host_state[i].analog_lx = pad_xinput_stick_to_u8(gp->sThumbLX, PAD_STICK_DEADZONE);
+-        s_host_state[i].analog_ly = (u8)(256 - pad_xinput_stick_to_u8(gp->sThumbLY, PAD_STICK_DEADZONE));
+-        s_host_state[i].analog_rx = pad_xinput_stick_to_u8(gp->sThumbRX, PAD_STICK_DEADZONE);
+-        s_host_state[i].analog_ry = (u8)(256 - pad_xinput_stick_to_u8(gp->sThumbRY, PAD_STICK_DEADZONE));
++        pad_stick_pair_to_u8(gp->sThumbLX, -(int)gp->sThumbLY, &s_host_state[i].analog_lx, &s_host_state[i].analog_ly);
++        pad_stick_pair_to_u8(gp->sThumbRX, -(int)gp->sThumbRY, &s_host_state[i].analog_rx, &s_host_state[i].analog_ry);
+ 
+         /* Triggers */
+         s_host_state[i].trigger_l2 = gp->bLeftTrigger;
+@@ -1028,10 +1058,10 @@ static void pad_sdl_read(PadHostState* st)
+         if (pad_sdl_trigger_to_u8(lt) > PAD_TRIGGER_THRESHOLD) btns |= CELL_PAD_CTRL_L2;
+         if (pad_sdl_trigger_to_u8(rt) > PAD_TRIGGER_THRESHOLD) btns |= CELL_PAD_CTRL_R2;
+         hs->buttons = btns;
+-        hs->analog_lx = pad_stick_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), PAD_STICK_DEADZONE);
+-        hs->analog_ly = pad_stick_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY), PAD_STICK_DEADZONE);
+-        hs->analog_rx = pad_stick_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), PAD_STICK_DEADZONE);
+-        hs->analog_ry = pad_stick_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY), PAD_STICK_DEADZONE);
++        pad_stick_pair_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX), SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY),
++                             &hs->analog_lx, &hs->analog_ly);
++        pad_stick_pair_to_u8(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX), SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY),
++                             &hs->analog_rx, &hs->analog_ry);
+ #else
+         if (lt > 3000) btns |= CELL_PAD_CTRL_L2;
+         if (rt > 3000) btns |= CELL_PAD_CTRL_R2;
+@@ -1431,6 +1461,18 @@ static void pad_merge_hosts(void)
      }
  }
  
@@ -63,7 +137,7 @@ index 083ab62..400b767 100644
  static void pad_init_backend(void)
  {
  #if PAD_BACKEND_SDL2 && PAD_BACKEND_XINPUT
-@@ -1439,7 +1453,7 @@ static void pad_init_backend(void)
+@@ -1439,7 +1481,7 @@ static void pad_init_backend(void)
      const char* want = getenv("PAD_BACKEND");
      s_pad_use_sdl = !(want && (want[0] == 'x' || want[0] == 'X'));
      if (s_pad_use_sdl &&
@@ -72,7 +146,7 @@ index 083ab62..400b767 100644
          printf("[cellPad] no %ls beside the exe: XInput pads only\n", PAD_SDL_DLL);
          s_pad_use_sdl = 0;
      }
-@@ -1490,8 +1504,7 @@ int cellPad_preview(u16* buttons)
+@@ -1490,8 +1532,7 @@ int cellPad_preview(u16* buttons)
          return 0;
      }
  #if PAD_BACKEND_XINPUT
@@ -82,7 +156,33 @@ index 083ab62..400b767 100644
          return 0;
  #endif
      if (!active && !(active = pad_sdl_start())) return 0;
-@@ -1845,6 +1858,13 @@ skip_inject: ;
+@@ -1582,6 +1623,25 @@ static void pad_poll_sweep(void)
+         pad_poll_host_input();
+         return;
+     }
++#if defined(_WIN32) && !PAD_KEYBOARD_METAL
++    if (s_host_state[0].connected) {
++        /* The keyboard plays beside the pad: its keys are added to the pad's
++         * buttons, and its stick is used while one of its directions is held. */
++        const PadHostState pad = s_host_state[0];
++        pad_poll_keyboard();
++        const PadHostState kb = s_host_state[0];
++        s_host_state[0] = pad;
++        if (kb.connected && (kb.buttons || kb.analog_rx != 128 || kb.analog_ry != 128)) {
++            PadHostState* hs = &s_host_state[0];
++            hs->buttons |= kb.buttons;
++            if (kb.analog_lx != 128 || kb.analog_ly != 128) { hs->analog_lx = kb.analog_lx; hs->analog_ly = kb.analog_ly; }
++            if (kb.analog_rx != 128 || kb.analog_ry != 128) { hs->analog_rx = kb.analog_rx; hs->analog_ry = kb.analog_ry; }
++            if (kb.trigger_l2 > hs->trigger_l2) hs->trigger_l2 = kb.trigger_l2;
++            if (kb.trigger_r2 > hs->trigger_r2) hs->trigger_r2 = kb.trigger_r2;
++        }
++        return;
++    }
++#endif
+     if (!s_host_state[0].connected) {
+ #if PAD_BACKEND_SDL2 && defined(PS3RECOMP_PAD_KEYBOARD_SDL)
+         ps3recomp_sdl_lock();
+@@ -1845,6 +1905,13 @@ skip_inject: ;
            }
        } }
  
@@ -512,7 +612,7 @@ index bf97800..8799210 100644
 +    return rc;
  }
 diff --git a/libs/system/cellGame.c b/libs/system/cellGame.c
-index 1c3d4c56..74c4abc6 100644
+index 1c3d4c5..74c4abc 100644
 --- a/libs/system/cellGame.c
 +++ b/libs/system/cellGame.c
 @@ -23,6 +23,7 @@
