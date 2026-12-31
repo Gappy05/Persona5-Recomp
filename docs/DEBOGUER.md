@@ -46,5 +46,8 @@ Les captures contiennent des données du jeu : ne pas les publier.
 - `P5_AUTOLOAD=1` : charge la première sauvegarde et passe les cinématiques tout seul (délais réglés pour `P5_FPS=0`)
 - **F9** : fil de conversion des sommets coupé / remis (`RSX_VFETCH_THREAD`)
 - **F5** : capture des jobs d'une image (`SPURS_JQ_FRAMEDUMP=<fichier>`), à rejouer avec `P5_RIG` et `RIG_FRAME`
+- `RSX_HITCH_LOG=50` : écrit dans le journal chaque image de plus de 50 ms, avec le nombre de shaders compilés
+- `RSX_ASYNC_RESERVE=0` : revient à la préparation des shaders un par un, pour comparer. Donner un dossier vide à
+  `PS3RECOMP_DXBC_CACHE`, sinon tout est déjà compilé
 - `SPURS_JOB_CONSTCHECK=1` : vérifie après chaque job que les masques que `lift_jobs.py` a figés n'ont pas changé
 - `PS3_FTRACE=88:1:<fichier>` puis `tools/ftrace_report.py` du toolkit : qui attend qui, image par image

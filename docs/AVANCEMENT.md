@@ -35,8 +35,20 @@ Moyennes sur 5 s, même parcours.
 | v21 | 51–61 | 50–70 |
 | v24 | 60–74 | 57–61 au plus chargé, 80 au calme |
 
-Le quai est au plus bas quand la foule sort du train. Le premier passage devant un nouveau décor peut encore
-bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
+Le quai est au plus bas quand la foule sort du train.
+
+## Gels au premier passage
+
+Un nouveau décor demande des dizaines de shaders d'un coup. Ils étaient compilés un par un ; ils le sont maintenant
+en parallèle, puis gardés dans `shaders`. Mesuré avec un dossier de shaders vide (Ryzen 7 9700X, RTX 5060 Ti) :
+
+| Moment | Avant | Après |
+|---|---|---|
+| Écran-titre, 55 shaders | 1,0 à 1,25 s | 0,24 à 0,28 s |
+| Arrivée sur le quai de Yongen-Jaya, 71 shaders | 1,9 à 2,0 s | 0,43 s |
+
+Il reste au démarrage une attente qui varie de 0 à plusieurs secondes, sans aucun shader à compiler : le jeu lit
+ses données. Vue sur un SSD externe en USB, avant et après ce changement.
 
 ## En cours
 
