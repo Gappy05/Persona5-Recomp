@@ -44,3 +44,9 @@ Il faut son propre disque pour les régénérer.
 - **Manettes** : SDL3 lié statiquement.
 
 Touche **F3** : afficher ou masquer l'overlay.
+
+## Crédits
+
+- [Gappy05](https://github.com/Gappy05) : porteur du projet
+- Claude (Anthropic) : code et corrections
+- [ps3recomp-ce](https://github.com/dysasm/ps3recomp-ce) : toolkit de recompilation
