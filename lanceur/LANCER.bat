@@ -6,13 +6,14 @@ if not exist "input\EBOOT.elf" (echo ERREUR : input\EBOOT.elf est introuvable. &
 if not exist "Game\PS3_GAME\USRDIR\hdd.cpk" (echo ERREUR : Game\PS3_GAME\USRDIR\hdd.cpk est introuvable. & pause & exit /b 1)
 if exist "p5_part0" (
   echo Preparation du programme...
-  copy /b /y "p5_part0"+"p5_part1"+"p5_part2" "p5.zip" >nul
+  copy /b /y "p5_part*" "p5.zip" >nul
   tar -xf "p5.zip"
-  if not errorlevel 1 del /q "p5_part0" "p5_part1" "p5_part2" "p5.zip"
+  if not errorlevel 1 (for %%F in (p5_part0 p5_part1 p5_part2 p5_part3 p5_part4 p5_part5 p5.zip) do if exist "%%F" del /q "%%F")
 )
 if not exist "Persona5Recomp.exe" (echo ERREUR : Persona5Recomp.exe est introuvable. & pause & exit /b 1)
 if not exist "hdd0\game" mkdir "hdd0\game"
 if not exist "logs" mkdir "logs"
+if not exist "shaders" mkdir "shaders"
 if not exist "hdd1\cache\NPEB02436" mkdir "hdd1\cache\NPEB02436"
 set "PS3_VFS_ROOT=%~dp0Game"
 set "PS3_HDD0_ROOT=%~dp0hdd0"
@@ -20,6 +21,8 @@ set "PS3_HDD1_ROOT=%~dp0hdd1"
 set "PS3_TITLE=Persona 5 Recomp"
 set "PS3_FSLOG=1"
 set "PS3_VERBOSE=0"
+set "PS3RECOMP_DXBC_CACHE=%~dp0shaders"
+set "SPU_FLOAT_RZ=1"
 echo Version 5. Si le jeu plante, d'autres reglages sont essayes tout seuls (4 essais au maximum).
 echo.
 call :essai 1 "reglages normaux"

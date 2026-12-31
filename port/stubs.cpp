@@ -104,6 +104,10 @@ extern "C" {
 extern uint8_t* vm_base;
 void ps3_hle_register(uint32_t nid, const char* name, void* handler);
 void ps3_hle_register_ctx(uint32_t nid, const char* name, void (*fn)(ppu_context*));
+extern unsigned (*g_pad_port_buttons)(void);
+unsigned p5_autoboot_buttons(void);
+extern int (*g_lv2_usleep_hook)(uint32_t lr, uint64_t usec);
+int spurs_jq_poll_wait(uint32_t us);
 s32 UTF8toUCS2(const u8*, u16*);
 s32 UCS2toUTF8(u16, u8*);
 s32 UCS2stoUTF8s(const u16*, u32*, u8*, u32*);
@@ -112,10 +116,15 @@ s32 UCS2stoUTF8s(const u16*, u32*, u8*, u32*);
 /* Jobs run synchronously on the pushing thread, so a flush has nothing to order. */
 static void p5_Port2PushFlush(ppu_context* ctx) { ctx->gpr[3] = 0; }
 
+/* Short sleeps are polls for SPU jobs: use the time to run them. */
+static int p5_usleep(uint32_t, uint64_t usec) { return usec > 0 && usec <= 100 && spurs_jq_poll_wait((uint32_t)usec); }
+
 namespace {
 struct P5Imports {
     static void bind()
     {
+        g_lv2_usleep_hook = p5_usleep;
+        g_pad_port_buttons = p5_autoboot_buttons;
         ps3_hle_register_ctx(0xBFEA28ABu, "cellSpursJobQueuePort2PushFlush", p5_Port2PushFlush);
         ps3_hle_register(0x28724522u, "UTF8toUCS2",   (void*)UTF8toUCS2);
         ps3_hle_register(0xA9A76FB8u, "UCS2toUTF8",   (void*)UCS2toUTF8);

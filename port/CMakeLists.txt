@@ -184,6 +184,8 @@ add_executable(${PROJECT_NAME}
     crash_report.c
     rig.c
     overlay.cpp
+    autoboot.c
+    prof.c
     ${PS3RECOMP_SCAFFOLD}
     ${HLE_NID_TABLE}
     ${RECOMP_SOURCES}
@@ -204,9 +206,9 @@ add_executable(${PROJECT_NAME}
 if(SPU_SOURCES)
     set_source_files_properties(${SPU_SOURCES} PROPERTIES
         INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/runtime/spu"
-        COMPILE_DEFINITIONS "SPU_USE_DISPATCH_MT;SPU_LS_PROBES=0")
+        COMPILE_DEFINITIONS "SPU_USE_DISPATCH_MT;SPU_LS_PROBES=0;SPU_NATIVE_FLOAT")
     if(NOT MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set_source_files_properties(${SPU_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2;-mavx2;-mllvm;-enable-misched=false")
+        set_source_files_properties(${SPU_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2;-mavx2;-mfma;-mllvm;-enable-misched=false")
     endif()
 endif()
 
@@ -354,4 +356,12 @@ if(MINGW)
 endif()
 if(MINGW)
     set_source_files_properties("${PS3RECOMP_DIR}/runtime/ppu/ppu_fs.cpp" PROPERTIES COMPILE_DEFINITIONS _FILE_OFFSET_BITS=64)
+endif()
+
+# rig_zlib: rig.c reads frame recordings (find_package(ZLIB) already ran in the SDK)
+if(WIN32)
+    find_package(ZLIB)
+    if(ZLIB_FOUND)
+        set_source_files_properties(rig.c PROPERTIES INCLUDE_DIRECTORIES "${ZLIB_INCLUDE_DIRS}")
+    endif()
 endif()

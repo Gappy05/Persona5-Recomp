@@ -14,6 +14,7 @@ extern volatile unsigned long long g_rsx_pipe_last_id[8];
 extern volatile float g_rsx_pipe_last_ms[8];
 extern unsigned long long g_jq_jobs, g_jq_ns;
 }
+#include "rsx_warmup.h"
 #include "rsx_hud.h"
 
 static D3D12_RECT s_r[8192];
@@ -61,7 +62,24 @@ static void draw(const rsx_overlay_frame* f, void*)
     const unsigned built = g_rsx_pipe_built, asked = g_rsx_pipe_asked;
     if (built != seen || asked != built) { seen = built; tp = now; }
     const int pipes = tp.QuadPart && (now.QuadPart - tp.QuadPart) < 4 * hz.QuadPart;
-    if (!on || f->api != RSX_OVERLAY_D3D12) return;
+    if (f->api != RSX_OVERLAY_D3D12) return;
+    /* The known shaders are built at start-up: a bar at the bottom until they are. */
+    rsx_warmup_state ws;
+    if (rsx_warmup_progress(&ws) && ws.running && ws.total) {
+        ID3D12GraphicsCommandList* wl = (ID3D12GraphicsCommandList*)f->list;
+        D3D12_CPU_DESCRIPTOR_HANDLE wr; wr.ptr = (SIZE_T)f->target;
+        const int W = (int)f->width, H = (int)f->height, K = H >= 1000 ? 3 : 2;
+        const float cb[4] = { 0.10f, 0.10f, 0.10f, 1 }, cr[4] = { 0.9f, 0.05f, 0.05f, 1 }, cw[4] = { 1, 1, 1, 1 };
+        const int x0 = W / 4, x1 = W * 3 / 4, y0 = H * 9 / 10, y1 = y0 + 6 * K;
+        const unsigned done = ws.built + ws.failed;
+        D3D12_RECT a = { x0, y0, x1, y1 }, b = { x0, y0, x0 + (int)((long long)(x1 - x0) * (done < ws.total ? done : ws.total) / ws.total), y1 };
+        wl->ClearRenderTargetView(wr, cb, 1, &a);
+        if (b.right > b.left) wl->ClearRenderTargetView(wr, cr, 1, &b);
+        char wt[64]; snprintf(wt, sizeof wt, "PREPARATION DES SHADERS %u/%u", done, ws.total);
+        const int wn = text(0, x0, y0 - 10 * K, K, wt, W, H);
+        wl->ClearRenderTargetView(wr, cw, wn, s_r);
+    }
+    if (!on) return;
 
     ID3D12GraphicsCommandList* l = (ID3D12GraphicsCommandList*)f->list;
     D3D12_CPU_DESCRIPTOR_HANDLE rt; rt.ptr = (SIZE_T)f->target;

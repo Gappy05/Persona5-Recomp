@@ -1,0 +1,36 @@
+# Déboguer
+
+## Variables utiles (à mettre dans le `.bat`)
+
+| Variable | Effet |
+|---|---|
+| `P5_AUTOBOOT=0` | désactive le démarrage direct au menu |
+| `P5_OVERLAY=0` | démarre sans l'overlay (F3 le remet) |
+| `P5_PROF=<fichier>` | profil de tous les fils, 8 s après l'arrivée au menu |
+| `P5_CRASH_FILE=<fichier>` | adresse et pile en cas de plantage |
+| `PAD_FILE=<fichier>` | appuie sur la touche écrite dans le fichier (`0x4000` = croix, `0x0008` = Start, `0x0040` = bas) |
+| `SPURS_JQ_LANES=<n>` | nombre de fils SPU (0 = tout sur le fil du jeu) |
+| `SPURS_JQ_INTERP=1` | jobs interprétés au lieu de recompilés, pour comparer |
+| `SPURS_JQ_FRAMEDUMP=<fichier>` | enregistre la mémoire et tous les jobs de quelques images |
+| `RSX_CAPTURE=<fichier>` et `RSX_CAPTURE_TRIGGER=<fichier>` | enregistre les commandes GPU quand le fichier déclencheur apparaît |
+
+## Rejouer sans le jeu
+
+- **Image** : `outils/build_rsx_replay.sh` compile `rsx_replay.exe`, qui rejoue une capture (`.rsxcap`) sous
+  Wine avec lavapipe. Options pratiques : `--out`, `--surf`, `RSX_FP_DUMP_DIR`, `RSX_FPCONST_AT_FP`.
+- **Jobs SPU** : `P5_RIG=x RIG_FRAME=<frame.gz> RIG_LOOPS=5` rejoue une image complète (864 jobs) et affiche
+  le temps et une empreinte de la mémoire. **L'empreinte doit rester la même** après une optimisation.
+
+Les captures contiennent des données du jeu : ne pas les publier.
+
+## Pièges déjà rencontrés
+
+| Symptôme | Cause |
+|---|---|
+| Plantage immédiat sous Windows, pas sous Wine | l'ASLR déplace des accès TLS mal relogés par GNU ld : désactivé dans `CMakeLists.txt` |
+| Le jeu se fige, tous les fils partagent une variable | clang et MinGW ignorent `__declspec(thread)` : utiliser `__thread` |
+| Job SPU arrêté avec `0x80410A11` | le CRT du job veut un pointeur d'interface non nul, et lit le noyau SPURS en dessous de 0x300 : charger le job en 0x1000 |
+| Assertion dans Edge Geometry | `dmaTag` sert d'index dans une table de 3 entrées : fournir 0 à 2 |
+| Écran-titre tout blanc | `fog.y` doit être le facteur de brouillard, pas la distance |
+| 8 FPS alors que les fils SPU dorment | le drapeau `isSync` d'un push ne crée **pas** d'ordre entre les jobs ; seul `PushSync(tagMask)` le fait |
+| Jobs lents malgré `--regcache` | les 128 registres étaient sauvés et rechargés à chaque étiquette pour tester une interruption |

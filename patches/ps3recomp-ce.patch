@@ -32,10 +32,19 @@ index 0e946ff..b34da82 100644
  static int audio_com_ready(void)
  {
 diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
-index 083ab62..79dc4ae 100644
+index 083ab62..400b767 100644
 --- a/libs/input/cellPad.c
 +++ b/libs/input/cellPad.c
-@@ -1431,6 +1431,18 @@ static void pad_merge_hosts(void)
+@@ -375,6 +375,8 @@ static int pad_key_down(int key)
+ #define PADKEY_TAB SDL_SCANCODE_TAB
+ #endif
+ 
++unsigned (*g_pad_port_buttons)(void);
++
+ #if !PAD_KEYBOARD_METAL
+ static void pad_poll_keyboard(void)
+ {
+@@ -1431,6 +1433,18 @@ static void pad_merge_hosts(void)
      }
  }
  
@@ -54,7 +63,7 @@ index 083ab62..79dc4ae 100644
  static void pad_init_backend(void)
  {
  #if PAD_BACKEND_SDL2 && PAD_BACKEND_XINPUT
-@@ -1439,7 +1451,7 @@ static void pad_init_backend(void)
+@@ -1439,7 +1453,7 @@ static void pad_init_backend(void)
      const char* want = getenv("PAD_BACKEND");
      s_pad_use_sdl = !(want && (want[0] == 'x' || want[0] == 'X'));
      if (s_pad_use_sdl &&
@@ -63,7 +72,7 @@ index 083ab62..79dc4ae 100644
          printf("[cellPad] no %ls beside the exe: XInput pads only\n", PAD_SDL_DLL);
          s_pad_use_sdl = 0;
      }
-@@ -1490,8 +1502,7 @@ int cellPad_preview(u16* buttons)
+@@ -1490,8 +1504,7 @@ int cellPad_preview(u16* buttons)
          return 0;
      }
  #if PAD_BACKEND_XINPUT
@@ -73,11 +82,47 @@ index 083ab62..79dc4ae 100644
          return 0;
  #endif
      if (!active && !(active = pad_sdl_start())) return 0;
+@@ -1845,6 +1858,13 @@ skip_inject: ;
+           }
+       } }
+ 
++    /* A port's own presses (its boot sequence): (DIGITAL2 << 8) | DIGITAL1. */
++    if (g_pad_port_buttons && port_no == 0) {
++        const unsigned m = g_pad_port_buttons();
++        data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] |= (u16)(m & 0xFF);
++        data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] |= (u16)((m >> 8) & 0xFF);
++    }
++
+     /* PAD_FILE=<path> -- closed-loop input. Each poll, if the file holds a
+      * button mask (same encoding as PAD_SCRIPT), press it for a fixed number
+      * of positive guest reports and empty the file on admission. A driver
 diff --git a/libs/spurs/cellSpursJq.c b/libs/spurs/cellSpursJq.c
-index bf97800..757abd6 100644
+index bf97800..bc5f69c 100644
 --- a/libs/spurs/cellSpursJq.c
 +++ b/libs/spurs/cellSpursJq.c
-@@ -359,9 +359,11 @@ s32 cellSpursJobQueueSemaphoreTryAcquire(CellSpursJobQueue* jq)
+@@ -247,13 +247,20 @@ s32 cellSpursJobQueuePort2Destroy(CellSpursJobQueuePort* port)
+     return CELL_OK;
+ }
+ 
++/* (pPort, tagMask, flag) in the SDK: what is pushed after it waits for what
++ * was pushed before. */
++static void jql_push_barrier(u32 mask);
+ s32 cellSpursJobQueuePort2PushSync(CellSpursJobQueuePort* port,
+                                    const void* job, u32 jobSize,
+                                    u32 tag, CellSpursJobId* id)
+ {
++    (void)jobSize; (void)tag; (void)id;
++    const u32 mask = (u32)(uintptr_t)job;
++    { static int n = 0; if (n < 4 && ++n) fprintf(stderr, "[cellSpursJq] PushSync(tagMask=0x%X flag=%u)\n", mask, jobSize); }
+     u32 port_ea = (u32)(uintptr_t)port;
+     if (!port_ea) return (s32)CELL_SPURS_JQ_ERROR_NULL_POINTER;
+-    return jq_push_slot(vm_read32(port_ea), job, jobSize, tag, id);
++    if (vm_read32(port_ea) == 0) jql_push_barrier(mask);
++    return CELL_OK;
+ }
+ 
+ s32 cellSpursJobQueueSendSignal(CellSpursJobQueue* jq, CellSpursJobId id)
+@@ -359,9 +366,11 @@ s32 cellSpursJobQueueSemaphoreTryAcquire(CellSpursJobQueue* jq)
  /* Where spurs_job.c points a job's link register: the job is finished. */
  #define JQ_JOB_RETURN_LS   0x3FF00u
  
@@ -90,10 +135,11 @@ index bf97800..757abd6 100644
  }
  
  static int jq_trace(void)
-@@ -382,6 +384,27 @@ static s32 jq_slot_of_port(u32 port_ea, JqState** out)
+@@ -382,26 +391,85 @@ static s32 jq_slot_of_port(u32 port_ea, JqState** out)
      return CELL_OK;
  }
  
+-static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
 +/* Raw job binaries lifted at JQ_INTERP_BASE, keyed by the guest address the
 + * executable holds them at (they carry no ELF header or size of their own). */
 +#include <time.h>
@@ -102,7 +148,12 @@ index bf97800..757abd6 100644
 +static struct { u32 ea; spu_lifted_entry_fn fn; int id; } s_jq_lifted[JQ_LIFTED_MAX];
 +static int s_jq_nlifted;
 +void spurs_jq_register_lifted(uint32_t ea, spu_lifted_entry_fn fn, int image_id)
-+{
+ {
+-    JqState* q = NULL;
+-    s32 rc = jq_slot_of_port(port_ea, &q);
+-    if (rc != CELL_OK) return rc;
+-    if (!job_ea) return (s32)0x80410A11u;
+-    if (job_ea & 0xF) return (s32)0x80410A10u;
 +    if (s_jq_nlifted < JQ_LIFTED_MAX) { s_jq_lifted[s_jq_nlifted].ea = ea; s_jq_lifted[s_jq_nlifted].fn = fn; s_jq_lifted[s_jq_nlifted++].id = image_id; }
 +}
 +/* SPURS_JQ_INTERP=1: ignore them and interpret, to compare. */
@@ -114,11 +165,9 @@ index bf97800..757abd6 100644
 +        if (s_jq_lifted[i].ea == ea) { *image_id = s_jq_lifted[i].id; return s_jq_lifted[i].fn; }
 +    return NULL;
 +}
-+
- static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
- {
-     JqState* q = NULL;
-@@ -393,15 +416,59 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
+ 
++static s32 jq_exec_job(JqState* q, u32 job_ea, u32 size_desc, const char* who)
++{
      u32 ea_bin   = (u32)(vm_read64(job_ea) & ~1ull);
      u32 size_bin = (u32)vm_read16(job_ea + 8) << 4;
  
@@ -179,6 +228,285 @@ index bf97800..757abd6 100644
      if (jq_trace() || n <= 4 || (n % 1000) == 0)
          fprintf(stderr, "[cellSpursJq] %s #%llu job=0x%08X bin=0x%08X+%u desc=%u %s (%llu interpreted)\n",
                  who, n, job_ea, ea_bin, size_bin, size_desc,
+@@ -412,6 +480,249 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
+     return CELL_OK;
+ }
+ 
++/* ---------------------------------------------------------------------------
++ * Lanes: the SPUs of a queue. SPURS_JQ_LANES=<n> (default: up to 5, by the
++ * host's processors; 0 = every job on the pushing thread, as before) host
++ * threads take the jobs of the first queue created. Jobs run beside each other
++ * and out of order, as on hardware, except where the title synchronises: every
++ * job has a tag (0-15), PushSync(tagMask) makes the later jobs of those tags
++ * wait for the earlier ones. The flag of a push (isSync) only says that the
++ * port's Sync waits for the job: Persona 5 pushes some 900 geometry jobs a
++ * frame with it, all on tag 0, and orders its few chains (tags 10-15) with an
++ * explicit PushSync.
++ * Port2Sync waits for the whole queue, running jobs itself meanwhile.
++ *
++ * CopyPushJob hands over a descriptor the title may reuse at once (Persona 5
++ * builds it on its stack): it is copied to guest memory of ours, at the end of
++ * the HLE heap window.
++ * -------------------------------------------------------------------------*/
++#define JQL_RING     1024u
++#define JQL_DESC_EA  0x57F00000u     /* JQL_RING * 1 KB */
++#ifdef _WIN32
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#include <windows.h>
++static SRWLOCK s_jql_mu = SRWLOCK_INIT;
++static CONDITION_VARIABLE s_jql_work = CONDITION_VARIABLE_INIT, s_jql_done = CONDITION_VARIABLE_INIT;
++#define JQL_LOCK()      AcquireSRWLockExclusive(&s_jql_mu)
++#define JQL_UNLOCK()    ReleaseSRWLockExclusive(&s_jql_mu)
++#define JQL_WAIT(cv)    SleepConditionVariableSRW(&(cv), &s_jql_mu, INFINITE, 0)
++#define JQL_WAKE(cv)    WakeConditionVariable(&(cv))
++#define JQL_WAKEALL(cv) WakeAllConditionVariable(&(cv))
++#else
++#include <pthread.h>
++#include <unistd.h>
++static pthread_mutex_t s_jql_mu = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t s_jql_work = PTHREAD_COND_INITIALIZER, s_jql_done = PTHREAD_COND_INITIALIZER;
++#define JQL_LOCK()      pthread_mutex_lock(&s_jql_mu)
++#define JQL_UNLOCK()    pthread_mutex_unlock(&s_jql_mu)
++#define JQL_WAIT(cv)    pthread_cond_wait(&(cv), &s_jql_mu)
++#define JQL_WAKE(cv)    pthread_cond_signal(&(cv))
++#define JQL_WAKEALL(cv) pthread_cond_broadcast(&(cv))
++#endif
++typedef struct { JqState* q; u32 ea, size; const char* who; u32 tag, wait; volatile int taken, busy; } JqlJob;   /* tag: 1 << tag; wait: the tags it waits for */
++static JqlJob s_jql[JQL_RING];
++static volatile u32 s_jql_push, s_jql_old;    /* pushed; the oldest not finished */
++static volatile int s_jql_free;               /* pushed and not taken */
++static volatile int s_jql_sleepers, s_jql_waiters;
++static volatile u32 s_jql_finished;           /* jobs done, ever */
++static u32 s_jql_sync[16];                    /* per tag: the tags its later jobs wait for */
++static int s_jql_lanes = -1;
++extern __thread uint32_t g_spurs_job_spu_num;
++
++/* Lock held. The oldest job that may start now. */
++static JqlJob* jql_take(void)
++{
++    if (!s_jql_free) return NULL;
++    u32 before = 0;
++    for (u32 i = s_jql_old; i != s_jql_push; i++) {
++        JqlJob* j = &s_jql[i % JQL_RING];
++        if (!j->busy) continue;
++        if (!j->taken && !(before & j->wait)) { j->taken = 1; s_jql_free--; return j; }
++        before |= j->tag;
++    }
++    return NULL;
++}
++/* Lock held on entry and exit. */
++static void jql_run(JqlJob* j)
++{
++    JQL_UNLOCK();
++    jq_exec_job(j->q, j->ea, j->size, j->who);
++    JQL_LOCK();
++    j->busy = 0; s_jql_finished++;
++    while (s_jql_old != s_jql_push && !s_jql[s_jql_old % JQL_RING].busy) s_jql_old++;
++    if (s_jql_waiters) JQL_WAKEALL(s_jql_done);
++}
++#ifdef _WIN32
++static DWORD WINAPI jql_lane(LPVOID arg)
++#else
++static void* jql_lane(void* arg)
++#endif
++{
++    g_spurs_job_spu_num = (uint32_t)(uintptr_t)arg;
++    JQL_LOCK();
++    for (;;) {
++        JqlJob* j = jql_take();
++        if (j) { jql_run(j); continue; }
++        /* jobs come in bursts: look again for a moment before sleeping */
++        JQL_UNLOCK();
++        int seen = 0;
++        for (int i = 0; i < 2000 && !seen; i++) {
++            __builtin_ia32_pause();
++            seen = s_jql_free > 0;
++        }
++        JQL_LOCK();
++        if ((j = jql_take()) != NULL) { jql_run(j); continue; }
++        /* What is left waits for a running job: whoever finishes that one goes on with it. */
++        s_jql_sleepers++; JQL_WAIT(s_jql_work); s_jql_sleepers--;
++    }
++    return 0;
++}
++static int jql_lanes(void)
++{
++    if (s_jql_lanes >= 0) return s_jql_lanes;
++    const char* e = getenv("SPURS_JQ_LANES");
++    int n = e && *e ? atoi(e) : -1;
++    if (n < 0) {
++#ifdef _WIN32
++        SYSTEM_INFO si; GetSystemInfo(&si); n = (int)si.dwNumberOfProcessors - 3;
++#else
++        n = (int)sysconf(_SC_NPROCESSORS_ONLN) - 3;
++#endif
++        if (n > 5) n = 5;
++        if (n < 2) n = 0;
++    }
++    if (n > 8) n = 8;
++    JQL_LOCK();
++    if (s_jql_lanes < 0) {
++        for (int i = 0; i < n; i++) {
++#ifdef _WIN32
++            CloseHandle(CreateThread(NULL, 0, jql_lane, (LPVOID)(uintptr_t)i, 0, NULL));
++#else
++            pthread_t t; pthread_create(&t, NULL, jql_lane, (void*)(uintptr_t)i); pthread_detach(t);
++#endif
++        }
++        s_jql_lanes = n;
++        fprintf(stderr, "[cellSpursJq] %d job lanes\n", n);
++    }
++    JQL_UNLOCK();
++    return s_jql_lanes;
++}
++/* Lock held: wait for every job pushed so far, running what can run. */
++static void jql_drain(void)
++{
++    const u32 upto = s_jql_push;
++    const uint32_t spu = g_spurs_job_spu_num;
++    g_spurs_job_spu_num = (uint32_t)s_jql_lanes;   /* the SPU after the lanes' */
++    while ((s32)(s_jql_old - upto) < 0) {
++        JqlJob* j = jql_take();
++        if (j) { jql_run(j); continue; }
++        s_jql_waiters++; JQL_WAIT(s_jql_done); s_jql_waiters--;
++    }
++    g_spurs_job_spu_num = spu;
++}
++
++
++/* SPURS_JQ_FRAMEDUMP=<file>: once g_jq_dump_now is set, the next time the queue
++ * is empty: every committed page of guest memory, then what the title pushes
++ * until 3000 events have passed, gzip. Records: 'M' ea size bytes, 'J' desc_ea
++ * size tag flag bytes, 'P' mask, 'S' (Port2Sync), 'U' (a poll). For replaying a frame's
++ * jobs offline (the port's rig). */
++volatile int g_jq_dump_now;
++#if defined(PS3RECOMP_HAVE_ZLIB) && defined(_WIN32)
++#include <zlib.h>
++static gzFile s_jqd; static int s_jqd_left;
++static void jqd_put(char k, const u32* w, int n, const void* b, u32 nb)
++{ if (!s_jqd) return; gzwrite(s_jqd, &k, 1); if (n) gzwrite(s_jqd, w, (unsigned)n * 4); if (nb) gzwrite(s_jqd, b, nb);
++  if (k != 'M' && --s_jqd_left <= 0) { gzclose(s_jqd); s_jqd = NULL; fprintf(stderr, "[cellSpursJq] frame dump done\n"); } }
++static void jqd_begin(void)
++{
++    const char* f = getenv("SPURS_JQ_FRAMEDUMP"); g_jq_dump_now = 0;
++    if (!f || !*f) return;
++    s_jqd = gzopen(f, "wb1"); s_jqd_left = 3000;
++    static u8 pg[65536];
++    for (uint64_t a = 0x10000; a < 0xE0000000ull && s_jqd;) {
++        MEMORY_BASIC_INFORMATION mi; if (!VirtualQuery(vm_base + a, &mi, sizeof mi)) break;
++        uint64_t end = (uint64_t)((u8*)mi.BaseAddress - vm_base) + mi.RegionSize; if (end > 0xE0000000ull) end = 0xE0000000ull;
++        if (mi.State == MEM_COMMIT && !(mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
++            for (; a < end; a += sizeof pg) { memcpy(pg, vm_base + a, sizeof pg); int z = 1; for (u32 i = 0; i < sizeof pg && z; i += 8) z = *(uint64_t*)(pg + i) == 0;
++                if (!z) { u32 w[2] = { (u32)a, sizeof pg }; jqd_put('M', w, 2, pg, sizeof pg); } }
++        a = end;
++    }
++}
++#else
++#define s_jqd 0
++#define jqd_put(k, w, n, b, nb) ((void)0)
++#define jqd_begin() ((void)0)
++#endif
++
++static void jql_push_barrier(u32 mask) { if (s_jqd) { u32 w[1] = { mask }; jqd_put('P', w, 1, NULL, 0); } JQL_LOCK(); for (u32 t = 0; t < 16; t++) if (mask >> t & 1u) s_jql_sync[t] |= mask & 0xFFFFu; JQL_UNLOCK(); }
++
++/* A title that polls for its jobs with short sleeps (Persona 5: usleep(30) on
++ * its main thread, for most of a frame) called from g_lv2_usleep_hook: run one
++ * of the waiting jobs on this thread, or wait for a running one to finish, at
++ * most `us`. Returns 0 when the queue is empty: sleep as asked. */
++int spurs_jq_poll_wait(uint32_t us)
++{
++    if (s_jqd) jqd_put('U', NULL, 0, NULL, 0);
++    if (s_jql_lanes <= 0 || s_jql_old == s_jql_push) return 0;
++    JQL_LOCK();
++    const uint32_t spu = g_spurs_job_spu_num;
++    g_spurs_job_spu_num = (uint32_t)s_jql_lanes;
++    JqlJob* j = jql_take();
++    if (j) jql_run(j);
++    g_spurs_job_spu_num = spu;
++    const u32 seen = s_jql_finished;
++    JQL_UNLOCK();
++    if (j) return 1;
++    struct timespec a, b; timespec_get(&a, TIME_UTC);
++    do {
++        for (int i = 0; i < 32; i++) __builtin_ia32_pause();
++        if (s_jql_finished != seen) return 1;
++        timespec_get(&b, TIME_UTC);
++    } while ((b.tv_sec - a.tv_sec) * 1000000ll + (b.tv_nsec - a.tv_nsec) / 1000 < (long long)us);
++    return 1;
++}
++
++static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, u32 tag, u32 flag, int copy, const char* who)
++{
++    JqState* q = NULL;
++    s32 rc = jq_slot_of_port(port_ea, &q);
++    if (rc != CELL_OK) return rc;
++    if (!job_ea) return (s32)0x80410A11u;
++    if (job_ea & 0xF) return (s32)0x80410A10u;
++    if (q != &s_queues[0] || jql_lanes() == 0) return jq_exec_job(q, job_ea, size_desc, who);
++
++    if (g_jq_dump_now && s_jql_old == s_jql_push) jqd_begin();
++    if (s_jqd) { u32 w[4] = { job_ea, size_desc, tag, flag }; jqd_put('J', w, 4, vm_base + job_ea, size_desc); }
++    JQL_LOCK();
++    for (;;) {   /* a free slot of the ring */
++        if (!s_jql[s_jql_push % JQL_RING].busy) break;
++        JqlJob* w = jql_take();
++        if (w) { jql_run(w); continue; }
++        s_jql_waiters++; JQL_WAIT(s_jql_done); s_jql_waiters--;
++    }
++    const u32 at = s_jql_push % JQL_RING;
++    JqlJob* j = &s_jql[at];
++    if (copy) {
++        u32 n = size_desc; if (n > 0x400u) n = 0x400u;
++        const u32 to = JQL_DESC_EA + at * 0x400u;
++        memcpy(vm_base + to, vm_base + job_ea, n);
++        job_ea = to;
++    }
++    j->q = q; j->ea = job_ea; j->size = size_desc; j->who = who;
++    tag &= 15u;
++    (void)flag;   /* 1: the port's Sync waits for this job (ours waits for all); it orders nothing */
++    j->tag = 1u << tag; j->wait = s_jql_sync[tag];
++    j->taken = 0; j->busy = 1; s_jql_free++;
++    __atomic_thread_fence(__ATOMIC_RELEASE);
++    s_jql_push++;
++    if (s_jql_sleepers) JQL_WAKE(s_jql_work);
++    JQL_UNLOCK();
++    return CELL_OK;
++}
++
+ static s32 jq_create(u32 jq_ea, u32 attr_ea, const char* name)
+ {
+     if (!jq_ea) return (s32)0x80410A11u;
+@@ -462,20 +773,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
+ s32 _cellSpursJobQueuePort2PushJobBody(u32 port, u32 job, u32 sizeJobDesc,
+                                        u32 tag, u32 isSync)
+ {
+-    (void)tag; (void)isSync;
+-    return jq_run_job(port, job, sizeJobDesc, "Port2PushJob");
++    return jq_run_job(port, job, sizeJobDesc, tag, isSync, 0, "Port2PushJob");
+ }
+ 
+ s32 _cellSpursJobQueuePort2CopyPushJobBody(u32 port, u32 job, u32 sizeJobDesc,
+                                            u32 sizeCopy, u32 tag, u32 isSync)
+ {
+-    (void)sizeCopy; (void)tag; (void)isSync;
+-    return jq_run_job(port, job, sizeJobDesc, "Port2CopyPushJob");
++    { static u32 seen; const u32 k = 1u << ((isSync & 1u) * 16u + (tag & 15u));   /* each tag / flag pair once */
++      if (!(seen & k)) { seen |= k; fprintf(stderr, "[cellSpursJq] CopyPushJob port=0x%08X tag=%u flag=%u desc=%u copy=%u\n", port, tag, isSync, sizeJobDesc, sizeCopy); } }
++    return jq_run_job(port, job, sizeJobDesc, tag, isSync, 1, "Port2CopyPushJob");
+ }
+ 
+ s32 cellSpursJobQueuePort2Sync(u32 port, u32 flag)
+ {
+     (void)flag;
+     JqState* q = NULL;
+-    return jq_slot_of_port(port, &q);   /* every pushed job already ran */
++    s32 rc = jq_slot_of_port(port, &q);
++    if (s_jqd && rc == CELL_OK && q == &s_queues[0]) jqd_put('S', NULL, 0, NULL, 0);
++    if (rc == CELL_OK && q == &s_queues[0] && s_jql_lanes > 0) { JQL_LOCK(); jql_drain(); JQL_UNLOCK(); }
++    return rc;
+ }
 diff --git a/libs/video/rsx_d3d12_engine.c b/libs/video/rsx_d3d12_engine.c
 index 0910d7e..ff1e461 100644
 --- a/libs/video/rsx_d3d12_engine.c
@@ -699,3 +1027,112 @@ index c37e47c..359004a 100644
              if (!t_timer)
                  t_timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                                   TIMER_ALL_ACCESS);
+diff --git a/tools/spu_regcache.py b/tools/spu_regcache.py
+index ff84ee8..b502670 100644
+--- a/tools/spu_regcache.py
++++ b/tools/spu_regcache.py
+@@ -37,6 +37,7 @@ whichever version it was running. Mode 2 compares only entries whose whole chain
+ (everything reachable through direct branches and calls inside the image) has no
+ channel op, stop or indirect branch, so running it twice has no outside effect.
+ """
++import os
+ import re
+ 
+ _GPR = re.compile(r"ctx->gpr\[(\d+)\]")
+@@ -66,6 +67,21 @@ def _is_pure(s):
+     return not re.search(r"\bctx\b", t) and not _BARRIER_TOK.search(t)
+ 
+ 
++# The pending-interrupt poll the lifter puts at every label (a loop's backedge included). It
++# only reads ctx, so the registers go back to ctx->gpr[] in the taken branch alone: storing and
++# reloading all of them around the test cost a hot Edge loop 256 moves per iteration.
++_IRQ_POLL = "ctx->int_enable && (ctx->event_status & ctx->event_mask)"
++# Channel ops use the register they name and nothing else of ctx->gpr[] (the diagnostics of
++# spu_channels.c apart), so they run on the locals too.
++_CHAN = re.compile(
++    r"^(?:spu_wrch\(ctx, \w+, ctx->gpr\[\d+\]\);|"
++    r"ctx->gpr\[\d+\] = spu_rdch\(ctx, \w+\);)$")
++
++
++def _chan_subst(s):
++    return _GPR.sub(lambda m: "r" + m.group(1), s)
++
++
+ def _split_if(s):
+     """'if (COND) REST' -> (COND, REST) with balanced parentheses, else None."""
+     if not s.startswith("if ("):
+@@ -101,7 +117,7 @@ def transform(body_lines, names):
+         if ln.endswith(":"):
+             continue
+         sp = _split_if(ln)
+-        if _is_pure(ln):
++        if _is_pure(ln) or _CHAN.match(ln):
+             for m in _GPR.finditer(ln):
+                 used.add(int(m.group(1)))
+             m = re.match(r"ctx->gpr\[(\d+)\]\s*=", ln)
+@@ -127,14 +143,18 @@ def transform(body_lines, names):
+             mode = "L"
+             out.append(ln)
+             continue
+-        if _is_pure(ln):
++        if _is_pure(ln) or _CHAN.match(ln):
+             if mode == "C" and reload:
+                 out.append(reload)
+             mode = "L"
+-            out.append(_subst(_rename(ln, names, "_rc")))
++            out.append(_chan_subst(ln) if _CHAN.match(ln) else _subst(_rename(ln, names, "_rc")))
+             continue
+         ln_c = _rename(ln, names, "_rc")
+         sp = _split_if(ln_c)
++        if (sp and sp[0] == _IRQ_POLL and mode == "L" and sp[1].startswith("{") and sp[1].endswith("}")
++                and _no_fallthrough(sp[1])):
++            out.append(f"if (__builtin_expect({sp[0]}, 0)) {{ {flush} {sp[1][1:-1].strip()} }}")
++            continue
+         if sp and _is_pure("if (" + sp[0] + ") ;") and sp[1].startswith("{") and sp[1].endswith("}"):
+             if mode == "L":
+                 inner = sp[1][1:-1].strip()
+@@ -176,29 +196,35 @@ def emit_functions(lifter):
+             ok = pure[n]
+             todo.extend(succ[n] - seen)
+         safe[f.name] = ok
++    # SPU_RC_NO_REF=1 at lift time: the cached lift alone, without the plain one beside it (a third
++    # of the code to compile; g_spu_rc_mode has no effect on such an image).
++    no_ref = os.environ.get("SPU_RC_NO_REF") == "1"
+     L = ["/* --regcache: NAME_ref = plain lift, NAME_rc = registers in locals, NAME = entry"
+          " (tools/spu_regcache.py) */",
+          "extern volatile int g_spu_rc_mode;",
+          "void spu_rc_enter(spu_context* ctx, void (*rc)(spu_context*), void (*ref)(spu_context*), int safe);"]
+     for f in funcs:
+-        L.append(f"static void {f.name}_ref(spu_context* ctx);")
++        if not no_ref:
++            L.append(f"static void {f.name}_ref(spu_context* ctx);")
+         L.append(f"static void {f.name}_rc(spu_context* ctx);")
+     L.append("")
+     for f in funcs:
+-        L.append(f"static void {f.name}_ref(spu_context* ctx) {{")
+-        for b in f.body_lines:
+-            b = _rename(b, names, "_ref")
+-            L.append(b if b.endswith(":") else f"    {b}")
+-        L.append("}")
+-        L.append("")
++        if not no_ref:
++            L.append(f"static void {f.name}_ref(spu_context* ctx) {{")
++            for b in f.body_lines:
++                b = _rename(b, names, "_ref")
++                L.append(b if b.endswith(":") else f"    {b}")
++            L.append("}")
++            L.append("")
+         L.append(f"static void {f.name}_rc(spu_context* ctx) {{")
+         for b in transform(f.body_lines, names):
+             L.append(b if b.endswith(":") else f"    {b}")
+         L.append("}")
+         L.append("")
+         L.append(f"void {weak}{f.name}(spu_context* ctx) {{")
+-        L.append(f"    if (__builtin_expect(g_spu_rc_mode != 0, 0)) {{ spu_rc_enter(ctx, {f.name}_rc, "
+-                 f"{f.name}_ref, {1 if safe[f.name] else 0}); return; }}")
++        if not no_ref:
++            L.append(f"    if (__builtin_expect(g_spu_rc_mode != 0, 0)) {{ spu_rc_enter(ctx, {f.name}_rc, "
++                     f"{f.name}_ref, {1 if safe[f.name] else 0}); return; }}")
+         L.append(f"    SPU_TAILCALL({f.name}_rc(ctx));")
+         L.append("}")
+         L.append("")
