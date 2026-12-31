@@ -110,7 +110,7 @@ static void draw(const rsx_overlay_frame* f, void*)
     fill(l, rt, fps >= 29 ? good : fps >= 20 ? mid : bad, n, s_r);
     snprintf(t, sizeof t, "%.1f ms  max %.0f", ms, worst);
     n = text(0, x + 9 * 6 * k, y, k, t, w, h); y += lh;
-    snprintf(t, sizeof t, "SPU %.0f jobs %.1f ms x%d%s", jn, jms, g_jql_active > 99 ? 0 : g_jql_active, g_rsx_vfetch_thread > 0 ? " S+" : "");
+    snprintf(t, sizeof t, "SPU %.0f jobs %.1f ms x%d%s", jn, jms, g_jql_active > 99 ? 0 : g_jql_active, g_rsx_vfetch_thread > 2 ? " S3" : g_rsx_vfetch_thread > 1 ? " S2" : g_rsx_vfetch_thread > 0 ? " S1" : "");
     n = text(n, x, y, k, t, w, h); y += lh;
     fill(l, rt, white, n, s_r);
     if (pipes) {

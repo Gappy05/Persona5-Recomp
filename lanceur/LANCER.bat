@@ -26,7 +26,7 @@ set "SPU_FLOAT_RZ=1"
 set "PS3RECOMP_REMAP_FLAT=1"
 set "RSX_ENCODE_THREAD=1"
 set "RSX_VCACHE=0"
-set "RSX_VFETCH_THREAD=1"
+set "RSX_VFETCH_THREAD=2"
 echo Version 5. Si le jeu plante, d'autres reglages sont essayes tout seuls (4 essais au maximum).
 echo.
 call :essai 1 "reglages normaux"

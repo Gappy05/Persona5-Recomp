@@ -1006,7 +1006,7 @@ index fa280db..3ac0bf2 100644
              cl->Dispatch((s_hud_w + 7) / 8, (s_hud_h + 7) / 8, 1);
              uav_barrier(cl, s_hud);
 diff --git a/libs/video/rsx_draw_engine.c b/libs/video/rsx_draw_engine.c
-index 11871a8..8550dae 100644
+index 11871a8..fa05780 100644
 --- a/libs/video/rsx_draw_engine.c
 +++ b/libs/video/rsx_draw_engine.c
 @@ -10,6 +10,7 @@
@@ -1058,7 +1058,42 @@ index 11871a8..8550dae 100644
  #else
  static u64 eng_bytes_hash(const u8* src, u32 span)
  {
-@@ -3351,6 +3379,10 @@ static int eng_async_on(void)
+@@ -1592,9 +1620,26 @@ static u64 eng_bytes_hash(const u8* src, u32 span)
+     return hash;
+ }
+ #endif
++unsigned long long g_rsx_texhash[4];   /* whole textures hashed and their bytes, pages and theirs */
++static struct { u32 key, span, n; } s_texhash_top[64];   /* whole ones, by address */
++static void eng_texhash_note(u32 location, u32 offset, u32 span)
++{
++    g_rsx_texhash[0]++; g_rsx_texhash[1] += span;
++    const u32 key = offset | (location == RSX_LOCATION_LOCAL ? 1u : 0u), i = (key * 0x9E3779B1u) >> 26;
++    if (s_texhash_top[i].key == key) s_texhash_top[i].n++;
++    else if (s_texhash_top[i].n) s_texhash_top[i].n--;
++    else { s_texhash_top[i].key = key; s_texhash_top[i].span = span; s_texhash_top[i].n = 1; }
++}
++void rsx_texhash_top(void)
++{
++    for (int i = 0; i < 64; i++) if (s_texhash_top[i].n > 30)
++        fprintf(stderr, "[texhash] %s 0x%08X %u bytes: %u\n", s_texhash_top[i].key & 1u ? "local" : "main", s_texhash_top[i].key & ~1u, s_texhash_top[i].span, s_texhash_top[i].n);
++    memset(s_texhash_top, 0, sizeof s_texhash_top);
++}
+ static u64 eng_texture_content_hash(u32 location, u32 offset, u32 span,
+                                     int* readable)
+ {
++    eng_texhash_note(location, offset, span);
+     /* in tiled main memory, every byte the texture's texels are stored in */
+     if (rsx_tiling_active()) rsx_tiling_footprint(location, offset, span, &offset, &span);
+     const u8* src = span ? eng_guest_ptr(NULL, location, offset, span) : NULL;
+@@ -2049,6 +2094,7 @@ static int eng_tex_page_hash(u32 base, u32 len, u32 page, u64* out)
+     if (a < base) a = base;
+     if (b > end) b = end;
+     if (a >= b || !vm_base || (ppu_vm_size && b > ppu_vm_size)) return 0;
++    g_rsx_texhash[2]++; g_rsx_texhash[3] += b - a;
+     *out = eng_bytes_hash(vm_base + a, (u32)(b - a));
+     return 1;
+ }
+@@ -3351,6 +3397,10 @@ static int eng_async_on(void)
      if (on < 0) { const char* e = getenv("RSX_ASYNC_SHADERS"); on = !(e && e[0] == '0'); }
      return on;
  }
@@ -1069,7 +1104,7 @@ index 11871a8..8550dae 100644
  #if defined(_WIN32)
  static DWORD WINAPI eng_pipe_worker(LPVOID arg)
  #else
-@@ -3377,6 +3409,10 @@ static void* eng_pipe_worker(void* arg)
+@@ -3377,6 +3427,10 @@ static void* eng_pipe_worker(void* arg)
                                              &j->layout, j->stride, j->rt_fmt, j->rt_count);
          timespec_get(&t1, TIME_UTC);
          const double ms = (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
@@ -1080,7 +1115,7 @@ index 11871a8..8550dae 100644
          if (ms >= 20.0)
              fprintf(stderr, "[pipe-slow] async build took %.1f ms (asked for in frame %u, ready in frame %u)%s\n",
                      ms, j->frame, g.frames, h ? "" : " -- FAILED");
-@@ -3397,6 +3433,7 @@ static eng_pipe_job* eng_pipe_submit(const char* vs, const char* ps, const rsx_b
+@@ -3397,6 +3451,7 @@ static eng_pipe_job* eng_pipe_submit(const char* vs, const char* ps, const rsx_b
      if (!j) return NULL;
      j->vs = strdup(vs); j->ps = strdup(ps);
      if (!j->vs || !j->ps) { free(j->vs); free(j->ps); free(j); return NULL; }
@@ -1088,7 +1123,7 @@ index 11871a8..8550dae 100644
      j->rs = *rs; j->layout = *layout; j->stride = stride; j->rt_fmt = rt_fmt; j->rt_count = rt_count;
      j->frame = g.frames;
      pj_lock(&s_pj_mu);
-@@ -4177,6 +4214,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
+@@ -4177,6 +4232,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
                            fp_uc[i], fp_uc[i+1], fp_uc[i+2], fp_uc[i+3], fp_uc[i+4], fp_uc[i+5], fp_uc[i+6], fp_uc[i+7],
                            fp_uc[i+8], fp_uc[i+9], fp_uc[i+10], fp_uc[i+11], fp_uc[i+12], fp_uc[i+13], fp_uc[i+14], fp_uc[i+15]);
                fputs("*/\n", tf);
@@ -1096,7 +1131,7 @@ index 11871a8..8550dae 100644
                fclose(tf);
            } } }
      /* A pipeline built mid-game stalls the FIFO walker for as long as it
-@@ -4205,6 +4243,7 @@ static void dc_reset(void)
+@@ -4205,6 +4261,7 @@ static void dc_reset(void)
      dc.n_refs = dc.n_source_refs = dc.n_verts = dc.n_cuts = 0;
      dc.out_verts = NULL;
      dc.refs_remapped = 0;
@@ -1104,7 +1139,7 @@ index 11871a8..8550dae 100644
      dc.fetch_ok = 1;
      dc.inl = NULL;
      dc.inl_bytes = 0;
-@@ -4400,11 +4439,12 @@ static u64 eng_vc_hash(const u8* p, size_t n, u64 seed)
+@@ -4400,11 +4457,12 @@ static u64 eng_vc_hash(const u8* p, size_t n, u64 seed)
      return eng_vc_mum(h ^ (u64)n, s1 ^ seed);
  }
  
@@ -1118,7 +1153,7 @@ index 11871a8..8550dae 100644
  }
  static unsigned long long s_vc_checked, s_vc_check_bad_total;
  static void eng_vc_check_summary(void)
-@@ -4864,9 +4904,72 @@ static int eng_vc_fill_spans(EngVCFill* f, const rsx_vertex_fetch_plan* plan)
+@@ -4864,18 +4922,100 @@ static int eng_vc_fill_spans(EngVCFill* f, const rsx_vertex_fetch_plan* plan)
      return eng_vc_hash_spans(f->span, f->n_spans, &f->content);
  }
  
@@ -1130,7 +1165,7 @@ index 11871a8..8550dae 100644
 + * draw. RSX_REMAP_RANGE=0 turns it off. */
 +extern int g_rsx_vfetch_run;
 +extern void rsx_vertex_decode_u16(const u8* src, u32 count, u32* out, u32* lowest, u32* highest);
-+static int dc_decode_run(void)
++static int dc_decode_run(int later)
 +{
 +    static int on = -1;
 +    if (on < 0) { const char* e = getenv("RSX_REMAP_RANGE"); on = !(e && *e == '0'); }
@@ -1161,7 +1196,9 @@ index 11871a8..8550dae 100644
 +        n += count;
 +    }
 +    const u32 span = hi - lo + 1u, base = rsx_dsp_vertex_data_base_index(&g.rsx);
-+    if (span > n + (n >> 2)) return 0;
++    /* The vertex thread converts what nobody names too: that is cheaper than a list of
++     * references built and looked up here. */
++    if (span > n + (n >> 2) && !(later && n >= 48u && span <= n * 3u)) return 0;
 +    if (rsx_dsp_restart_index_enabled(&g.rsx, 0)) { const u32 rv = rsx_dsp_restart_index(&g.rsx); if (rv >= lo && rv <= hi) return 0; }
 +    if ((u64)base + hi > 0x000FFFFFu) return 0;          /* the element number wraps at 20 bits */
 +    if (!dc_reserve_refs(span > 2u ? span : 2u)) return 0;
@@ -1183,25 +1220,43 @@ index 11871a8..8550dae 100644
 +/* Draws this small are looked at by their vertices (full-screen passes), and
 + * handing one over costs as much as converting it. */
 +#define ENG_LATER_MIN 48u
++/* What the walker still converts itself, draws and vertices: indexed runs under
++ * ENG_LATER_MIN, runs the worker cannot take, other indexed draws, array draws. */
++unsigned long long g_rsx_vf_here[4][2];
 +
  static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
                       EngVCFill* vc_fill)
  {
 +    int run = 0;
++    static int plain_only = -1;
++    if (plain_only < 0) plain_only = getenv("RSX_VFETCH_ONE") || getenv("RSX_VFETCH_CHECK");
++    const int later = !plain_only && !vc_fill && layout->stride && g.be->draw_later && !g_rsx_capture_on &&
++                      !eng_slow() && rsx_vfetch_async_on();
      /* The index bytes are hashed before they are read; see the cache note. */
      if (vc_fill && vc_fill->ok && !eng_vc_hash_indices(&vc_fill->content))
          vc_fill->ok = 0;
-@@ -4875,7 +4978,8 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+ 
+-    for (u32 b = 0; b < dc.n_arr && dc.fetch_ok; b++)
++    /* An array draw whose ranges follow one another is a run as it stands. */
++    if (later && dc.n_arr && !dc.n_idx && !dc.n_refs && !dc.inl && dc.fetch_ok) {
++        u64 total = 0; u32 b = 0;
++        for (; b < dc.n_arr && (u64)dc.arr[b].first == (u64)dc.arr[0].first + total; b++) total += dc.arr[b].count;
++        if (b == dc.n_arr && total >= ENG_LATER_MIN && (u64)dc.arr[0].first + total <= 0x00100000u && dc_reserve_refs(total)) {
++            run = 1; dc.run_first = dc.arr[0].first; dc.run_base = 0;
++            dc.n_refs = dc.n_source_refs = (u32)total;
++        }
++    }
++    for (u32 b = 0; b < dc.n_arr && dc.fetch_ok && !run; b++)
          for (u32 i = 0; i < dc.arr[b].count && dc.fetch_ok; i++)
              if (!dc_push_ref(dc.arr[b].first + i, 0)) dc.fetch_ok = 0;
  
 -    if (dc.n_idx && dc.fetch_ok) {
-+    if (allow_remap && dc.n_idx && !dc.n_arr && dc.fetch_ok && !eng_slow()) run = dc_decode_run();
++    if (allow_remap && dc.n_idx && !dc.n_arr && dc.fetch_ok && !eng_slow()) run = dc_decode_run(later);
 +    if (dc.n_idx && dc.fetch_ok && !run) {
          const u32 base_index = rsx_dsp_vertex_data_base_index(&g.rsx);
          rsx_dsp_index_array ia;
          rsx_dsp_get_index_array(&g.rsx, &ia);
-@@ -4919,14 +5023,14 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+@@ -4919,14 +5059,14 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
      }
      if (!dc.fetch_ok) return;
  
@@ -1218,7 +1273,7 @@ index 11871a8..8550dae 100644
          u32 unique = dc.n_refs;
          if (rsx_vertex_remap_build(&dc.ref_remap, dc.refs, dc.n_refs, &unique)) {
              dc.refs_remapped = unique < dc.n_refs;
-@@ -4937,7 +5041,22 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+@@ -4937,7 +5077,21 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
      dc.layout = *layout;
      rsx_vertex_fetch_plan_init(&dc.fetch_plan, &g.rsx, layout, eng_fetch_ptr, NULL);
      rsx_vertex_fetch_plan_set_inline(&dc.fetch_plan, &g.rsx, dc.inl, dc.inl_bytes);
@@ -1228,21 +1283,20 @@ index 11871a8..8550dae 100644
 +        dc.refs[0].vertex_id = dc.run_first; dc.refs[0].base_index = dc.run_base;
 +        dc.refs[1].vertex_id = dc.run_first + dc.n_refs - 1u; dc.refs[1].base_index = dc.run_base;
 +        rsx_vertex_fetch_plan_prepare(&dc.fetch_plan, dc.refs, 2);
-+        static int plain_only = -1;
-+        if (plain_only < 0) plain_only = getenv("RSX_VFETCH_ONE") || getenv("RSX_VFETCH_CHECK");
-+        if (!plain_only && dc.n_refs >= ENG_LATER_MIN && !vc_fill && layout->stride && g.be->draw_later &&
-+            !g_rsx_capture_on && rsx_vfetch_async_on() && rsx_vfetch_async_can(&dc.fetch_plan)) {
++        if (later && dc.n_refs >= ENG_LATER_MIN && rsx_vfetch_async_can(&dc.fetch_plan)) {
 +            dc.later = 1;
 +            dc.n_verts = dc.n_refs;
 +            return;
 +        }
 +        dc_fill_run();
 +    }
++    {   const int why = !run ? dc.n_arr ? 3 : 2 : dc.n_refs < ENG_LATER_MIN ? 0 : 1;
++        g_rsx_vf_here[why][0]++; g_rsx_vf_here[why][1] += dc.n_refs; }
 +    if (!run || dc.fetch_plan.divider_mask) rsx_vertex_fetch_plan_prepare(&dc.fetch_plan, dc.refs, dc.n_refs);
      if (vc_fill && vc_fill->ok && !eng_vc_fill_spans(vc_fill, &dc.fetch_plan))
          vc_fill->ok = 0;
      if (!dc_reserve_verts((u64)dc.n_refs * layout->stride)) {
-@@ -4960,7 +5079,9 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+@@ -4960,7 +5114,9 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
              }
          }
      } else {
@@ -1252,7 +1306,7 @@ index 11871a8..8550dae 100644
          if (vf_mode == 2) {
              static u8* ref_buf; static u64 ref_cap;
              static unsigned long draws, bad_draws, bad_bytes;
-@@ -6028,12 +6149,16 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6028,12 +6184,16 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
      }
  
      if (indexed && !vce) {
@@ -1269,7 +1323,7 @@ index 11871a8..8550dae 100644
      }
      if (vc_check) {
          const int same = vc_check->n_verts == dc.n_verts && vc_check->stride == layout.stride &&
-@@ -6122,6 +6247,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6122,6 +6282,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
          }
      }
  #endif
@@ -1277,7 +1331,7 @@ index 11871a8..8550dae 100644
      rsx_vp_set_epilogue_branch_bits(xf, rsx_dsp_reg(&g.rsx, 0x1FF8u));
      /* The 8 KB block is staged again only when a constant, the viewport or
       * the point size changed since the last draw; otherwise the backend
-@@ -6193,7 +6319,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6193,7 +6354,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
                for (u32 k = 0; k < g.fp_constants.count; k++) {
                    const float* c = (const float*)g.fp_constants.values[k];
                    fprintf(stderr, " c%u=(%.6g %.6g %.6g %.6g)", k, c[0], c[1], c[2], c[3]); }
@@ -1287,7 +1341,7 @@ index 11871a8..8550dae 100644
                const char* td = getenv("RSX_FPCONST_TEXDUMP");
                for (u32 u = 0; u < RSX_DSP_NUM_TEXTURES; u++) {
                    rsx_dsp_texture t; rsx_dsp_get_texture(&g.rsx, u, &t);
-@@ -6227,7 +6355,12 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6227,7 +6390,12 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
        const u32 win = wpos_window ? rsx_dsp_reg(&g.rsx, 0x1D88) : 0u;
        alpha[1] = ((win >> 12) & 0xFu) ? (float)(win & 0xFFFu) : 0.0f;
        alpha[2] = ((win >> 16) & 0xFu) ? -0.5f : 0.0f;
@@ -1301,20 +1355,20 @@ index 11871a8..8550dae 100644
      if (point_key) {
          float* grid = (float*)(fp_block + fp_base_rows * 16u);
          rsx_point_sprite_grid(1u, 1u, grid);
-@@ -6370,7 +6503,11 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6370,7 +6538,11 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
      if (vce && vce->buf)
          g.be->draw_buffer(g.be->user, topology, vce->buf, 0, uploaded,
                            layout.stride, vce->ib_off, indexed ? n_draw : 0);
 -    else
 +    else if (dc.later) {
-+        u8* dst = (u8*)g.be->draw_later(g.be->user, topology, dc.n_verts, layout.stride,
++        u8* dst = (u8*)g.be->draw_later(g.be->user, topology, uploaded, layout.stride,
 +                                        indexed ? draw_indices : NULL, indexed ? n_draw : 0);
-+        if (dst) rsx_vfetch_async_push(&dc.fetch_plan, dc.run_first, dc.run_base, dc.n_verts, dst);
++        if (dst) rsx_vfetch_async_push(&dc.fetch_plan, dc.run_first, dc.run_base, uploaded, dst);
 +    } else
          g.be->draw(g.be->user, topology, draw_verts, uploaded, layout.stride,
                     indexed ? draw_indices : NULL, indexed ? n_draw : 0);
      /* Counted only when the draw ran the guest's OWN programs, which is what
-@@ -6695,6 +6832,12 @@ static void eng_surface_dump_now(void)
+@@ -6695,6 +6867,12 @@ static void eng_surface_dump_now(void)
                  sum[0] / n, sum[1] / n, sum[2] / n, mx[0], mx[1], mx[2], nan);
          if (fp16 || !f32) fprintf(stderr, " alpha mean=%.4g min=%.4g max=%.4g", asum / n, amin, amax);   /* RGBA8 too: an RGBM-style target keeps its scale there */
          fprintf(stderr, " -> %s\n", path);
@@ -1601,10 +1655,10 @@ index ff39e7c..d131381 100644
          u32 vmin = refs[0].vertex_id, vmax = vmin;
 diff --git a/libs/video/rsx_vfetch_async.c b/libs/video/rsx_vfetch_async.c
 new file mode 100644
-index 0000000..9aacd33
+index 0000000..4741aeb
 --- /dev/null
 +++ b/libs/video/rsx_vfetch_async.c
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,161 @@
 +/*
 + * ps3recomp - vertex conversion on a worker thread (see rsx_vfetch_async.h)
 + */
@@ -1634,7 +1688,8 @@ index 0000000..9aacd33
 +static __declspec(align(64)) volatile LONG s_done;     /* finished */
 +static __declspec(align(64)) volatile LONG s_sleep;
 +static u64 s_spin;
-+int g_rsx_vfetch_thread = -1;               /* may be switched while a title runs */
++#define VFA_WORKERS 3
++int g_rsx_vfetch_thread = -1;               /* workers in use, 0 none: may be switched while a title runs */
 +unsigned long long g_rsx_vfa_jobs, g_rsx_vfa_drains, g_rsx_vfa_own;
 +
 +static int vfa_run_one(rsx_vertex_ref** refs, u32* cap)
@@ -1669,25 +1724,26 @@ index 0000000..9aacd33
 +
 +static DWORD WINAPI vfa_worker(LPVOID arg)
 +{
-+    (void)arg;
++    const int me = (int)(uintptr_t)arg;
 +    rsx_vertex_ref* refs = NULL; u32 cap = 0;
 +    for (;;) {
++        if (me && me >= g_rsx_vfetch_thread) { Sleep(20); continue; }
 +        if (vfa_run_one(&refs, &cap)) continue;
 +        const u64 t0 = __rdtsc();
 +        int work = 0;
 +        while (!(work = ReadAcquire(&s_head) != ReadAcquire(&s_take)) && __rdtsc() - t0 < s_spin) YieldProcessor();
 +        if (work) continue;
 +        LONG h = ReadAcquire(&s_head);
-+        InterlockedExchange(&s_sleep, 1);
++        InterlockedIncrement(&s_sleep);
 +        if (h == ReadAcquire(&s_take) && h == ReadAcquire(&s_head)) WaitOnAddress(&s_head, &h, sizeof h, INFINITE);
-+        InterlockedExchange(&s_sleep, 0);
++        InterlockedDecrement(&s_sleep);
 +    }
 +}
 +
 +int rsx_vfetch_async_on(void)
 +{
 +    static int up = 0;
-+    if (g_rsx_vfetch_thread < 0) { const char* e = getenv("RSX_VFETCH_THREAD"); g_rsx_vfetch_thread = e && *e && *e != '0'; }
++    if (g_rsx_vfetch_thread < 0) { const char* e = getenv("RSX_VFETCH_THREAD"); g_rsx_vfetch_thread = e ? atoi(e) : 0; if (g_rsx_vfetch_thread > VFA_WORKERS) g_rsx_vfetch_thread = VFA_WORKERS; }
 +    if (!g_rsx_vfetch_thread) return 0;
 +    if (!up) {
 +        up = -1;
@@ -1696,10 +1752,12 @@ index 0000000..9aacd33
 +            memset(s_job, 0, VFA_JOBS * sizeof(VfaJob));
 +            SYSTEM_INFO si; GetSystemInfo(&si);
 +            s_spin = si.dwNumberOfProcessors >= 8 ? 120000u : 0;
-+            HANDLE h = CreateThread(NULL, 1u << 20, vfa_worker, NULL, 0, NULL);
-+            if (h) { up = 1; CloseHandle(h); }
++            for (int i = 0; i < VFA_WORKERS; i++) {
++                HANDLE h = CreateThread(NULL, 1u << 20, vfa_worker, (LPVOID)(uintptr_t)i, 0, NULL);
++                if (h) { if (!i) up = 1; CloseHandle(h); }
++            }
 +        }
-+        fprintf(stderr, "[rsx engine] vertex thread %s\n", up > 0 ? "on" : "failed to start");
++        fprintf(stderr, "[rsx engine] vertex threads: %d\n", up > 0 ? g_rsx_vfetch_thread : 0);
 +    }
 +    return up > 0;
 +}
