@@ -119,7 +119,7 @@ for i, (ea, off) in enumerate(eas):
     e = os.path.join(dd, 'job.elf'); open(e, 'wb').write(wrap(code, base=BASE, entry=BASE, symbols=[]))
     gaps = missed(e, code, BASE); ends[name] = last_code - BASE
     r = subprocess.run([sys.executable, os.path.join(tools, 'spu_lifter.py'), '--auto-functions', e,
-        '--symbol-prefix', name+'_', '--merge-chunks', '--byte-idioms', '--output', dd] + (['--extra-funcs', ','.join('0x%X' % a for a in gaps)] if gaps else []) + sys.argv[4:], capture_output=True, text=True)
+        '--symbol-prefix', name+'_', '--merge-chunks', '--max-group-insns', '8000', '--byte-idioms', '--output', dd] + (['--extra-funcs', ','.join('0x%X' % a for a in gaps)] if gaps else []) + sys.argv[4:], capture_output=True, text=True)
     if r.returncode: print(name, r.stderr[-600:]); sys.exit(1)
     c = os.path.join(dd, 'spu_recomp.c'); s = open(c).read()
     s = s.replace('../../runtime/spu/', ''); open(c, 'w').write(s)
