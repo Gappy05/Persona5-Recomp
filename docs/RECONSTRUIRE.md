@@ -95,3 +95,10 @@ Le `.bat` règle aussi `PS3RECOMP_REMAP_FLAT=1`, `RSX_ENCODE_THREAD=1` et `SPU_F
 retrouver les mêmes performances.
 
 Le `.bat` crée le reste (`hdd0`, `hdd1`, `logs`, `shaders`).
+
+## 6. Corrections principales du toolkit
+
+- **Brouillard RSX** : `fog.y` est maintenant le facteur de brouillard (modes linéaire, exp, exp2) et non plus la distance. Sans ça, l'écran-titre était entièrement blanc.
+- **Jobs SPURS JobQueue** : `dmaTag` de 0 à 2, chargement en 0x1000, pointeur d'interface du CRT, jobs recompilés retrouvés par leur adresse.
+- **MinGW** : variables locales aux threads, relocalisation (ASLR), en-têtes D3D12.
+- **Manettes** : SDL3 lié statiquement.
