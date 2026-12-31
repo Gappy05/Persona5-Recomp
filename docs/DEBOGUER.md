@@ -5,6 +5,7 @@
 | Variable | Effet |
 |---|---|
 | `P5_FPS=30`, `60` ou `0` | cadence du jeu. `30` par défaut, `60` expérimental, `0` sans limite : le jeu accélère avec les FPS, à réserver aux mesures de performance |
+| `REGLAGES.txt` | les réglages du joueur, lus par `LANCER.bat`. Ils passent **avant** une variable définie dans le terminal : pour un test, modifiez ou retirez le fichier |
 | `P5_AUTOBOOT=0` | désactive le démarrage direct au menu |
 | `P5_OVERLAY=0` | démarre sans l'overlay (F3 le remet) |
 | `P5_PROF=<fichier>` | profil de tous les fils, 8 s après l'arrivée au menu |

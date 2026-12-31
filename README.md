@@ -65,21 +65,15 @@ La suite est dans [Avancement](docs/AVANCEMENT.md).
 | L2, R2 | 1, 2 |
 | Start, Select | Entrée, Tab |
 
-**F3** affiche ou cache les FPS. **Échap ferme le jeu tout de suite**, sans confirmation.
+**F3** affiche ou cache les FPS. **Échap** deux fois de suite ferme le jeu, sans sauvegarder.
 
 Le clavier marche aussi quand une manette est branchée. Les manettes Xbox sont reconnues. Avec la version compilée par `installer.ps1`, une manette PS4 ou PS5 doit passer par un outil comme DS4Windows.
 
 ## Réglages
 
-Ajoutez ces lignes dans `LANCER.bat`, sous `set "PS3_VERBOSE=0"` :
+Ouvrez `REGLAGES.txt`, à côté de `LANCER.bat` : plein écran, résolution jusqu'à la 4K, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
 
-| Ligne | Effet |
-|---|---|
-| `set "RSX_DISPLAY=borderless"` | plein écran sans bordure |
-| `set "RSX_SCALE=2"` | double la résolution du rendu |
-| `set "P5_FPS=60"` | expérimental : 60 FPS, mais certaines animations vont deux fois trop vite |
-| `set "P5_AUTOBOOT=0"` | garde les logos et l'intro au démarrage |
-| `set "P5_OVERLAY=0"` | cache les FPS au démarrage |
+Les autres variables, pour les développeurs, sont dans [Déboguer](docs/DEBOGUER.md).
 
 ## Sauvegardes
 

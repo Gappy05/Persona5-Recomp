@@ -743,11 +743,20 @@ index 1c3d4c5..74c4abc 100644
  }
  
 diff --git a/libs/video/rsx_d3d12_engine.c b/libs/video/rsx_d3d12_engine.c
-index 0910d7e..ff1e461 100644
+index 0910d7e..9e77e3a 100644
 --- a/libs/video/rsx_d3d12_engine.c
 +++ b/libs/video/rsx_d3d12_engine.c
-@@ -1675,6 +1675,8 @@ static LRESULT CALLBACK eng_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
-         if (wp == VK_ESCAPE) { s_window_closed = 1; DestroyWindow(hwnd); }
+@@ -1672,9 +1672,16 @@ static LRESULT CALLBACK eng_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+         break;
+     case WM_DESTROY: PostQuitMessage(0); return 0;
+     case WM_KEYDOWN:
+-        if (wp == VK_ESCAPE) { s_window_closed = 1; DestroyWindow(hwnd); }
++        if (wp == VK_ESCAPE && !(lp & (1 << 30))) {   /* twice within 2 s: one press alone lost the game in progress */
++            static ULONGLONG last;
++            const ULONGLONG t = GetTickCount64();
++            if (last && t - last < 2000) { s_window_closed = 1; DestroyWindow(hwnd); }
++            last = t;
++        }
          return 0;
      case WM_NCLBUTTONDOWN:   /* the caption or a border (not the caption's buttons) */
 +        /* the X closes on the press: its tracking loop loses the release while the game runs */
