@@ -32,7 +32,7 @@ index 0e946ff..b34da82 100644
  static int audio_com_ready(void)
  {
 diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
-index 083ab62..e95d08a 100644
+index 083ab62..45700d6 100644
 --- a/libs/input/cellPad.c
 +++ b/libs/input/cellPad.c
 @@ -126,7 +126,32 @@ static int s_pad_use_sdl;
@@ -182,7 +182,7 @@ index 083ab62..e95d08a 100644
      if (!s_host_state[0].connected) {
  #if PAD_BACKEND_SDL2 && defined(PS3RECOMP_PAD_KEYBOARD_SDL)
          ps3recomp_sdl_lock();
-@@ -1845,6 +1905,13 @@ skip_inject: ;
+@@ -1845,6 +1905,16 @@ skip_inject: ;
            }
        } }
  
@@ -191,6 +191,9 @@ index 083ab62..e95d08a 100644
 +        const unsigned m = g_pad_port_buttons();
 +        data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] |= (u16)(m & 0xFF);
 +        data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] |= (u16)((m >> 8) & 0xFF);
++        /* bit 16: the left stick held too, bits 17-18: up, down, left, right */
++        if (m & 0x10000u) { const unsigned d = m >> 17 & 3u;
++            hs->analog_lx = d == 2 ? 0 : d == 3 ? 255 : 128; hs->analog_ly = d == 0 ? 0 : d == 1 ? 255 : 128; }
 +    }
 +
      /* PAD_FILE=<path> -- closed-loop input. Each poll, if the file holds a

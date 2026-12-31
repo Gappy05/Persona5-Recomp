@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "ps3emu/ps3_ftrace.h"
-volatile int g_p5_title;
+volatile int g_p5_title, g_p5_key;
 typedef struct { uint64_t at, from; uint32_t tid, n; } Hit;
 #define NH 65536
 static Hit s_h[NH];
@@ -85,22 +85,24 @@ static DWORD WINAPI prof_thread(LPVOID path)
     extern volatile int g_rsx_vcache_off;   /* F8: the vertex cache off / on */
     for (;; Sleep(20)) {
         DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        const int asked = InterlockedExchange((volatile LONG*)&g_p5_key, 0);   /* P5_ROUTE's */
+        #define KEY(n) (asked == n || (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F1 + n - 1) & 0x8000)))
         /* F11: PS3_FTRACE's window starts now (give it a start that never comes: 1000000:1:<file>) */
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F11) & 0x8000) && g_ps3_ft.on == 2 && !g_ps3_ft.n) {
+        if (KEY(11) && g_ps3_ft.on == 2 && !g_ps3_ft.n) {
             const uint64_t len = g_ps3_ft.end - g_ps3_ft.start, now = ps3_ft_now(); g_ps3_ft.end = now + len; g_ps3_ft.start = now; Sleep(400); }
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F9) & 0x8000)) { g_rsx_vfetch_thread = (g_rsx_vfetch_thread + 1) % 4; Sleep(400); }
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F8) & 0x8000)) { g_rsx_vcache_off ^= 1; Sleep(400); }
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F6) & 0x8000)) { if (g_jql_active > 1) g_jql_active--; Sleep(400); }
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F7) & 0x8000)) { if (g_jql_active < 10) g_jql_active++; Sleep(400); }
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F5) & 0x8000)) {
+        if (KEY(9)) { g_rsx_vfetch_thread = (g_rsx_vfetch_thread + 1) % 4; Sleep(400); }
+        if (KEY(8)) { g_rsx_vcache_off ^= 1; Sleep(400); }
+        if (KEY(6)) { if (g_jql_active > 1) g_jql_active--; Sleep(400); }
+        if (KEY(7)) { if (g_jql_active < 10) g_jql_active++; Sleep(400); }
+        if (KEY(5)) {
             const char* e = getenv("RSX_CAPTURE_TRIGGER"); FILE* f = e ? fopen(e, "wb") : NULL; if (f) fclose(f);
             g_jq_dump_now = 1; Sleep(1000);
         }
-        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F4) & 0x8000)) prof((const char*)path);
+        if (KEY(4)) prof((const char*)path);
     }
 }
 __attribute__((constructor)) static void init(void)
 { const char* e = getenv("P5_PROF"); if (e && *e) CloseHandle(CreateThread(NULL, 0, prof_thread, (LPVOID)e, 0, NULL)); }
 #else
-volatile int g_p5_title;
+volatile int g_p5_title, g_p5_key;
 #endif

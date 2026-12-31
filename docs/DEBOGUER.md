@@ -41,6 +41,8 @@ Les captures contiennent des données du jeu : ne pas les publier.
 - **F6 / F7** : un fil de jobs en moins / en plus (`SPURS_JQ_LANES_MAX=9` pour dépasser le nombre de départ)
 - **F8** : cache de sommets coupé / remis
 - `P5_AUTOLOAD=1` : charge la première sauvegarde et passe les cinématiques tout seul
+- `P5_ROUTE=w20,U8,z,F4` : ensuite, joue ce parcours sans personne au clavier (`U D L R` + secondes : marcher,
+  `z` croix, `s` START, `w` attendre, `F4 F5 F9 F11` : ces touches, `z*5` : cinq fois)
 - **F9** : nombre de fils de conversion des sommets, de 0 à 3 (`RSX_VFETCH_THREAD`)
 - **F5** : capture des jobs d'une image (`SPURS_JQ_FRAMEDUMP=<fichier>`), à rejouer avec `P5_RIG` et `RIG_FRAME`
 - `SPURS_JOB_CONSTCHECK=1` : vérifie après chaque job que les masques que `lift_jobs.py` a figés n'ont pas changé

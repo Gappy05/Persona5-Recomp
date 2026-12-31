@@ -33,7 +33,8 @@ Moyennes sur 5 s, même parcours.
 |---|---|---|
 | v17 | 38–49 | pas mesuré |
 | v21 | 51–61 | 50–70 |
-| v24 | 60–74 | 57–61 au plus chargé, 80 au calme |
+| v24 | 60–74 | 44–61 au plus chargé, 80 au calme |
+| v31 | 68–89 | 54–56 au plus chargé, 67–89 ailleurs, 120 dans les coins vides |
 
 Le quai est au plus bas quand la foule sort du train. Le premier passage devant un nouveau décor peut encore
 bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
@@ -41,7 +42,8 @@ bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
 ## En cours
 
 - Derniers passages sous 60 FPS dans les ruelles : le fil principal du jeu attend ses ouvriers `gfdJobQueueFiberWorker`
-  4 à 7 ms par image (`PS3_FTRACE`). Pistes : code PPU et jobs `00C9DB00`, `00CC5A80`, `00C5F100`
+  4 à 7 ms par image (`PS3_FTRACE`). Point le plus lourd : devant l'Old Apartment (3 000 jobs par image).
+  Le fil RSX (13 ms) et un job d'animation `00C7E780` (1 à 1,4 ms, seul sur le chemin critique) y limitent tout
 
 ## Reste à faire
 
