@@ -1947,7 +1947,7 @@ index 25ab66c..9985f6d 100644
  static _Thread_local uint32_t t_spu_ft_no;
  #endif
 diff --git a/runtime/spu/spurs_job.c b/runtime/spu/spurs_job.c
-index 366be77..245ca64 100644
+index 366be77..e28c8c5 100644
 --- a/runtime/spu/spurs_job.c
 +++ b/runtime/spu/spurs_job.c
 @@ -121,7 +121,9 @@ enum {
@@ -1961,7 +1961,7 @@ index 366be77..245ca64 100644
  #define JOB_STACK_DEFAULT 8192u    /* _cellSpursCheckJob's sizeStack==0 default */
  
  /* Local store of the most recent job, kept alive past the run.
-@@ -234,6 +236,38 @@ static uint64_t sj_now_ns(void)
+@@ -234,6 +236,52 @@ static uint64_t sj_now_ns(void)
      return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
  }
  #endif
@@ -1982,8 +1982,14 @@ index 366be77..245ca64 100644
 +    if (s_nkonst < 128) { s_konst[s_nkonst].id = image_id; s_konst[s_nkonst].line = lines; s_konst[s_nkonst++].n = n; }
 +}
 +static unsigned long long s_konst_jobs;
++static uint32_t job_code_end(int image_id);
 +static void job_check_consts(int image_id, const uint8_t* ls, uint32_t base, uint32_t ea_bin)
 +{
++    /* (but the kernel's words at 0x170, 0x1C0 and 0x210, when the image covers them) */
++    {   const uint32_t n = job_code_end(image_id), from = base ? 0 : 0x280; static int said;
++        if (n > from && memcmp(ls + base + from, vm_base + ea_bin + from, n - from) && said < 20 && ++said) {
++            uint32_t o = from, e = n; while (ls[base + o] == vm_base[ea_bin + o]) o++; while (ls[base + e - 1] == vm_base[ea_bin + e - 1]) e--;
++            printf("[spurs-job] image %d: a job wrote into its code, 0x%05X..0x%05X\n", image_id, base + o, base + e); fflush(stdout); } }
 +    for (int i = 0; i < s_nkonst; i++) if (s_konst[i].id == image_id) {
 +        for (int k = 0; k < s_konst[i].n; k++) {
 +            const uint32_t a = (uint32_t)s_konst[i].line[k] << 4;
@@ -1997,17 +2003,34 @@ index 366be77..245ca64 100644
 +    if (__atomic_add_fetch(&s_konst_jobs, 1, __ATOMIC_RELAXED) % 100000 == 0) fprintf(stderr, "[spurs-job] CONSTCHECK %llu jobs looked at\n", s_konst_jobs);
 +}
 +
++/* Where the code of a lifted job image ends (the port's table says; 0: not known). */
++static struct { int image; uint32_t end; } s_code_end[64];
++static int s_code_ends;
++void spurs_jq_register_code(int image_id, uint32_t end)
++{ if (s_code_ends < 64) { s_code_end[s_code_ends].image = image_id; s_code_end[s_code_ends++].end = end & ~127u; } }
++static uint32_t job_code_end(int image_id)
++{ for (int i = 0; i < s_code_ends; i++) if (s_code_end[i].image == image_id) return s_code_end[i].end; return 0; }
++
  int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
                        uint32_t job_ea, uint32_t job_desc_size)
  {
-@@ -307,10 +341,12 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
+@@ -307,10 +355,21 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
      uint8_t* ls = ctx->ls;
  
      /* ---- binary at LS 0 (PIC, so delta 0 keeps the lifted addresses) ---- */
 -    memcpy(ls, vm_base + ea_bin, size_bin);
 +    const uint32_t base = g_spurs_job_base;
 +    if (base + size_bin > SPU_LS_SIZE) return -1;
-+    memcpy(ls + base, vm_base + ea_bin, size_bin);
++    /* A binary already there (this thread's last one) has only what follows its code copied
++     * again: the code is never written (SPURS_JOB_CONSTCHECK=1 checks), and lifted code never
++     * reads it. SPURS_JOB_KEEP=0: copied whole. */
++    static int s_keep = -1;
++    if (s_keep < 0) { const char* e = getenv("SPURS_JOB_KEEP"); s_keep = !(e && *e == '0'); }
++    {   static SPURS_JOB_TLS uint32_t last_bin, last_size, last_base;
++        const uint32_t code = s_keep && last_bin == ea_bin && last_size == size_bin && last_base == base ? job_code_end(image_id) : 0;
++        if (code < size_bin) memcpy(ls + base + code, vm_base + ea_bin + code, size_bin - code);
++        last_bin = ea_bin; last_size = size_bin; last_base = base;
++    }
  
      /* ---- regions, following _cellSpursCheckJob's own arithmetic --------- */
 -    uint32_t p         = ALIGN1024(size_bin);
@@ -2015,7 +2038,7 @@ index 366be77..245ca64 100644
      /* Same rule as the scratch pointer: these are REGION BASES and stay valid
       * when the region is empty. NULL invites the job to dereference 0 -- and
       * since the job binary loads at LS 0, reading through a null base returns
-@@ -336,7 +372,8 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
+@@ -336,7 +395,8 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
       * their alignment padding zeroed as they land. Everything else keeps the
       * previous job's bytes, as a real local store does under jm2. Zeroing the
       * full 256 KB was ~7 us of a 32 us job. */
@@ -2025,7 +2048,7 @@ index 366be77..245ca64 100644
      memset(ls + SPU_LS_SIZE - 0x440, 0, 0x440);
  
      /* ---- cache-hinted read-only inputs ---------------------------------- */
-@@ -395,7 +432,10 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
+@@ -395,7 +455,10 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
      /* Ver14 (SDK 3.3+; CRI Atom's mixer/decoder jobs) has the same check: with
       * the field 0 it STOPDs (0x28000000) right after the crt's init call, so
       * every job returned without one DMA and the title played silence. */
@@ -2037,7 +2060,7 @@ index 366be77..245ca64 100644
                           memcmp(ls + 0x30, "JOBCRT Ver14", 12) == 0) ? ctx_ls + 0x30 : 0;
      /* The same crt also reads the SPURS kernel context with ABSOLUTE loads
       * (lqa): spuNum at 0x1C8 (cellSpursGetCurrentSpuId), the trace buffer at
-@@ -538,6 +578,14 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
+@@ -538,6 +601,14 @@ int spu_run_spurs_job(spu_lifted_entry_fn entry, int image_id,
       * HALT-ASSERT heqi 0x1650 seen once per jm2 job is NORMAL COMPLETION
       * noise, not a failure: the job's real work finished before the jump. */
      spu_run_with_halt(entry, ctx);
