@@ -36,6 +36,13 @@ static int text(int n, int x, int y, int k, const char* s, int w, int h)
     return n;
 }
 
+/* NVIDIA's driver (32.0.16.2147, RTX 5060 Ti) overruns its own stack and kills the
+ * process (0xC0000409) when one clear carries more than 32 rectangles. */
+static void fill(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE rt, const float* colour, int n, const D3D12_RECT* r)
+{
+    for (int i = 0; i < n; i += 32) l->ClearRenderTargetView(rt, colour, (UINT)(n - i < 32 ? n - i : 32), r + i);
+}
+
 static void draw(const rsx_overlay_frame* f, void*)
 {
     static int on = -1, was = 0;
@@ -77,7 +84,7 @@ static void draw(const rsx_overlay_frame* f, void*)
         if (b.right > b.left) wl->ClearRenderTargetView(wr, cr, 1, &b);
         char wt[64]; snprintf(wt, sizeof wt, "PREPARATION DES SHADERS %u/%u", done, ws.total);
         const int wn = text(0, x0, y0 - 10 * K, K, wt, W, H);
-        wl->ClearRenderTargetView(wr, cw, wn, s_r);
+        fill(wl, wr, cw, wn, s_r);
     }
     if (!on) return;
 
@@ -97,24 +104,24 @@ static void draw(const rsx_overlay_frame* f, void*)
     const int x = m + 3 * k; int y = m + 3 * k, n;
     snprintf(t, sizeof t, "FPS %.0f", fps);
     n = text(0, x, y, k, t, w, h);
-    l->ClearRenderTargetView(rt, fps >= 29 ? good : fps >= 20 ? mid : bad, n, s_r);
+    fill(l, rt, fps >= 29 ? good : fps >= 20 ? mid : bad, n, s_r);
     snprintf(t, sizeof t, "%.1f ms  max %.0f", ms, worst);
     n = text(0, x + 9 * 6 * k, y, k, t, w, h); y += lh;
     snprintf(t, sizeof t, "SPU %.0f jobs %.1f ms", jn, jms);
     n = text(n, x, y, k, t, w, h); y += lh;
-    l->ClearRenderTargetView(rt, white, n, s_r);
+    fill(l, rt, white, n, s_r);
     if (pipes) {
         const unsigned left = asked > built ? asked - built : 0;
         snprintf(t, sizeof t, left ? "PIPELINES %u/%u (%u en cours)" : "PIPELINES %u/%u OK", built, asked, left);
         n = text(0, x, y, k, t, w, h); y += lh;
-        l->ClearRenderTargetView(rt, left ? mid : good, n, s_r);
+        fill(l, rt, left ? mid : good, n, s_r);
         n = 0;
         for (unsigned i = 0; i < 4 && i < built; i++) {
             const unsigned q = (built - 1 - i) & 7u;
             snprintf(t, sizeof t, " %016llx %4.0f ms", (unsigned long long)g_rsx_pipe_last_id[q], g_rsx_pipe_last_ms[q]);
             n = text(n, x, y, k, t, w, h); y += lh;
         }
-        if (n) l->ClearRenderTargetView(rt, white, n, s_r);
+        if (n) fill(l, rt, white, n, s_r);
     }
 }
 struct p5_overlay_init { p5_overlay_init() { rsx_overlay_set(draw, 0); } };
