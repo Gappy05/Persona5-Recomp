@@ -48,7 +48,7 @@ L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : a
 |---|---|---|
 | Menu principal | 85 à 92 FPS | 94 à 110 FPS |
 | Palais du début | 90 FPS | pas testé |
-| Tokyo (Yongen-Jaya) | 50 à 70 FPS | pas testé |
+| Tokyo (Yongen-Jaya) | 50 à 70 FPS, 45 au plus chargé | pas testé |
 
 La suite est dans [Avancement](docs/AVANCEMENT.md).
 

@@ -34,12 +34,14 @@ Moyennes sur 5 s, même parcours.
 | v17 | 38–49 | pas mesuré |
 | v21 | 51–61 | 50–70 |
 
-Le quai est au plus bas quand la foule sort du train. Le premier passage devant un nouveau décor peut encore
+Les endroits les plus chargés des ruelles (supermarché, vieil immeuble : 2 500 à 2 800 jobs par image) tournent
+à 45–48 FPS, les plus calmes à 90. Le quai est au plus bas quand la foule sort du train. Le premier passage devant un nouveau décor peut encore
 bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
 
 ## En cours
 
-- Passages sous 60 FPS en ville : le fil RSX et les jobs `00CC5A80` et `00C9DB00` sont les plus chargés
+- Passages sous 60 FPS en ville : le fil RSX et les jobs `00CC5A80` et `00C9DB00` sont les plus chargés.
+  Piste : sortir la conversion des sommets (22 % du fil RSX) sur un autre fil, à vider avant chaque sémaphore du RSX
 
 ## Reste à faire
 
