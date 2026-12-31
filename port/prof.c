@@ -1,5 +1,5 @@
-/* P5_PROF=<file>: samples every thread of the game for 6 s, 8 s after the title
- * scene is reached (g_p5_title), and writes the hottest addresses: where each
+/* P5_PROF=<file>: samples every thread of the game for 6 s each time F4 is
+ * pressed (P5_PROF_NOW=<ms>: once, that long after launch), and writes the hottest addresses: where each
  * thread is, and, when that is outside the executable, the first return
  * address of ours on its stack. Addresses are the link-time ones. */
 #ifdef _WIN32
@@ -22,13 +22,12 @@ static void add(uint32_t tid, uint64_t at, uint64_t from)
         if (s_h[i].at == at && s_h[i].from == from && s_h[i].tid == tid) { s_h[i].n++; return; }
     }
 }
-static DWORD WINAPI prof(LPVOID path)
+static void prof(const char* path)
 {
     HMODULE m = GetModuleHandle(NULL);
     IMAGE_NT_HEADERS* nt = (IMAGE_NT_HEADERS*)((char*)m + ((IMAGE_DOS_HEADER*)m)->e_lfanew);
     s_lo = (uint64_t)m + nt->OptionalHeader.BaseOfCode; s_hi = s_lo + nt->OptionalHeader.SizeOfCode;
-    if (getenv("P5_PROF_NOW")) Sleep(atoi(getenv("P5_PROF_NOW")));
-    else { while (!g_p5_title) Sleep(100); Sleep(8000); }
+    memset(s_h, 0, sizeof s_h);
     HANDLE th[128]; DWORD id[128]; int n = 0;
     HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); THREADENTRY32 te; te.dwSize = sizeof te;
     if (Thread32First(snap, &te)) do {
@@ -54,8 +53,8 @@ static DWORD WINAPI prof(LPVOID path)
         }
         rounds++; Sleep(1);
     }
-    FILE* f = fopen((const char*)path, "wb");
-    if (!f) return 0;
+    FILE* f = fopen(path, "wb");
+    if (!f) return;
     fprintf(f, "rounds %u base %llX\n", rounds, (unsigned long long)(uintptr_t)m);
     for (int i = 0; i < n; i++) { GetThreadTimes(th[i], &a, &b, &k1, &u1);
         #define T(x) (((ULONGLONG)(x).dwHighDateTime << 32 | (x).dwLowDateTime) / 10000ull)
@@ -65,10 +64,28 @@ static DWORD WINAPI prof(LPVOID path)
         if (!(off >= s_lo && off < s_hi)) { HMODULE mm = 0; GetModuleHandleExA(6, (LPCSTR)s_h[i].at, &mm); GetModuleFileNameA(mm, mod, sizeof mod); off -= (uint64_t)mm; const char* e = strrchr(mod, '\\'); if (e) memmove(mod, e + 1, strlen(e)); }
         fprintf(f, "%u %u %s %llX %llX\n", s_h[i].n, s_h[i].tid, mod, (unsigned long long)off, (unsigned long long)s_h[i].from); }
     fclose(f); fprintf(stderr, "[prof] written\n");
-    return 0;
+    for (int i = 0; i < n; i++) CloseHandle(th[i]);
+}
+static DWORD WINAPI prof_thread(LPVOID path)
+{
+    if (getenv("P5_PROF_NOW")) { Sleep(atoi(getenv("P5_PROF_NOW"))); prof((const char*)path); return 0; }
+    extern volatile int g_jq_dump_now;   /* F5: SPURS_JQ_FRAMEDUMP, one frame's jobs, and RSX_CAPTURE */
+    extern volatile int g_jql_active;   /* F6 / F7: one job lane less / more */
+    extern volatile int g_rsx_vcache_off;   /* F8: the vertex cache off / on */
+    for (;; Sleep(20)) {
+        DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F8) & 0x8000)) { g_rsx_vcache_off ^= 1; Sleep(400); }
+        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F6) & 0x8000)) { if (g_jql_active > 1) g_jql_active--; Sleep(400); }
+        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F7) & 0x8000)) { if (g_jql_active < 10) g_jql_active++; Sleep(400); }
+        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F5) & 0x8000)) {
+            const char* e = getenv("RSX_CAPTURE_TRIGGER"); FILE* f = e ? fopen(e, "wb") : NULL; if (f) fclose(f);
+            g_jq_dump_now = 1; Sleep(1000);
+        }
+        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F4) & 0x8000)) prof((const char*)path);
+    }
 }
 __attribute__((constructor)) static void init(void)
-{ const char* e = getenv("P5_PROF"); if (e && *e) CloseHandle(CreateThread(NULL, 0, prof, (LPVOID)e, 0, NULL)); }
+{ const char* e = getenv("P5_PROF"); if (e && *e) CloseHandle(CreateThread(NULL, 0, prof_thread, (LPVOID)e, 0, NULL)); }
 #else
 volatile int g_p5_title;
 #endif

@@ -23,8 +23,18 @@ unsigned p5_autoboot_buttons(void)
     const double t = now_s() - t0;
     if (title > 0) {                             /* on the title: one START, then hands off */
         const double q = t - title;
-        if (q > 2.5) { on = 0; fprintf(stderr, "[autoboot] done\n"); }
-        return q >= 2.0 && q < 2.2 ? 0x0008 : 0;
+        /* P5_AUTOLOAD=1: on to the first save, START through its films and scenes, for tests */
+        static int load = -1;
+        if (load < 0) { const char* e = getenv("P5_AUTOLOAD"); load = e && *e == '1'; }
+        if (load && q > 5.5) {
+            static const double x[] = { 8, 12, 14.5, 46, 48 };
+            for (unsigned i = 0; i < sizeof x / sizeof *x; i++) if (q >= x[i] && q < x[i] + 0.15) return 0x4000;
+            if (q > 21 && q < 42) { const double r = (q - 21) - 1.1 * (int)((q - 21) / 1.1); return r < 0.15 ? 0x0008 : 0; }
+            if (q > 49) { on = 0; fprintf(stderr, "[autoboot] save loaded\n"); }
+            return 0;
+        }
+        if (q > 5.5) { on = 0; fprintf(stderr, "[autoboot] done\n"); }
+        return q >= 5.0 && q < 5.2 ? 0x0008 : 0;
     }
     const uint32_t f = g_rsx_engine_frame;
     if (f != f0) {
@@ -35,7 +45,7 @@ unsigned p5_autoboot_buttons(void)
           if (at > 1e8 && d >= 16 && t > 1.0 && !warming) at = t + 0.8; }   /* the first screen with the question on it */
         busy = jobs > 100.0 ? busy + 1 : 0;
         f0 = f; j0 = g_jq_jobs;
-        if (busy >= 5) { title = t; g_p5_title = 1; g_jq_dump_now = 1; fprintf(stderr, "[autoboot] title scene reached at t=%.1f s\n", t); return 0; }
+        if (busy >= 5) { title = t; g_p5_title = 1; fprintf(stderr, "[autoboot] title scene reached at t=%.1f s\n", t); return 0; }
     }
     if (t > 180.0) { on = 0; return 0; }
     const double p = t - at;

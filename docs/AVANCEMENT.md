@@ -8,6 +8,7 @@ Machine de test : Ryzen 5 5500, RX 7600, 16 Go, Windows 11.
 - Écran-titre et menu principal (New Game, Load Game, Config) avec les bonnes couleurs
 - Clavier : flèches, Z = croix, X = rond, A = carré, S = triangle, Entrée = Start
 - 35 jobs SPU recompilés en natif, exécutés sur plusieurs fils
+- Début du jeu jouable jusqu'à Yongen-Jaya, manette PS4 et clavier
 - Démarrage direct au menu, cache de shaders préparé au lancement
 
 ## Performance au menu
@@ -19,17 +20,29 @@ Machine de test : Ryzen 5 5500, RX 7600, 16 Go, Windows 11.
 | v13 | 8 | plusieurs fils, mais bloqués par un ordre inutile |
 | v15 | 52–55 | ordre des jobs corrigé, sauvegarde inutile des registres supprimée |
 | v16 | 57–59 | runtime en AVX2, moins de réveils de fils, `PS3RECOMP_REMAP_FLAT=1`, `RSX_ENCODE_THREAD=1` |
-| v17 | pas encore mesurée sur PC | jobs sans test d'interruption, sommets lus par plage entière et en AVX2, un START à l'écran-titre |
+| v17 | 64–68 | jobs sans test d'interruption, sommets lus par plage entière et en AVX2, un START à l'écran-titre |
+| v21 | 90–92 | permutations SPU en vectoriel, 6 fils de jobs, cache de sommets coupé, indices décodés en AVX2 |
 
 Les autres écrans tournent à 128 FPS.
 
+## Performance en ville (Yongen-Jaya)
+
+Moyennes sur 5 s, même parcours.
+
+| Version | Quai du métro | Ruelles |
+|---|---|---|
+| v17 | 38–49 | pas mesuré |
+| v21 | 51–61 | 50–70 |
+
+Le quai est au plus bas quand la foule sort du train. Le premier passage devant un nouveau décor peut encore
+bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
+
 ## En cours
 
-- 60 FPS au menu : v16 est à 57–59, il reste quelques images par seconde à gagner (jobs SPU et lecture des sommets)
+- Passages sous 60 FPS en ville : le fil RSX et les jobs `00CC5A80` et `00C9DB00` sont les plus chargés
 
 ## Reste à faire
 
-- Lancer une nouvelle partie et corriger ce qui apparaît
-- Tester une manette PS4 en jeu (SDL3 est intégré)
+- Avancer plus loin dans l'histoire et corriger ce qui apparaît
 - Fonctions système sans implémentation : `cellSail`, polices, clavier japonais (`cellImeJp`), en ligne
 - Traduction française (fichier `mod.cpk`) une fois le jeu jouable

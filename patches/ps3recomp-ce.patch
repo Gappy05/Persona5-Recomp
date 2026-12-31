@@ -197,7 +197,7 @@ index 083ab62..e95d08a 100644
       * button mask (same encoding as PAD_SCRIPT), press it for a fixed number
       * of positive guest reports and empty the file on admission. A driver
 diff --git a/libs/spurs/cellSpursJq.c b/libs/spurs/cellSpursJq.c
-index bf97800..8799210 100644
+index bf97800..59da54e 100644
 --- a/libs/spurs/cellSpursJq.c
 +++ b/libs/spurs/cellSpursJq.c
 @@ -247,13 +247,20 @@ s32 cellSpursJobQueuePort2Destroy(CellSpursJobQueuePort* port)
@@ -328,12 +328,12 @@ index bf97800..8799210 100644
      if (jq_trace() || n <= 4 || (n % 1000) == 0)
          fprintf(stderr, "[cellSpursJq] %s #%llu job=0x%08X bin=0x%08X+%u desc=%u %s (%llu interpreted)\n",
                  who, n, job_ea, ea_bin, size_bin, size_desc,
-@@ -412,6 +480,253 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
+@@ -412,6 +480,269 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
      return CELL_OK;
  }
  
 +/* ---------------------------------------------------------------------------
-+ * Lanes: the SPUs of a queue. SPURS_JQ_LANES=<n> (default: up to 5, by the
++ * Lanes: the SPUs of a queue. SPURS_JQ_LANES=<n> (default: up to 6, by the
 + * host's processors; 0 = every job on the pushing thread, as before) host
 + * threads take the jobs of the first queue created. Jobs run beside each other
 + * and out of order, as on hardware, except where the title synchronises: every
@@ -385,6 +385,18 @@ index bf97800..8799210 100644
 +static int s_jql_lanes = -1;
 +extern __thread uint32_t g_spurs_job_spu_num;
 +
++/* Lanes in use, at most those created (SPURS_JQ_LANES_MAX): may change while
++ * the title runs, to compare. */
++volatile int g_jql_active = 1000;
++static void jql_msleep(unsigned ms)
++{
++#ifdef _WIN32
++    Sleep(ms);
++#else
++    usleep(ms * 1000u);
++#endif
++}
++
 +/* Lock held. The oldest job that may start now. */
 +static JqlJob* jql_take(void)
 +{
@@ -417,6 +429,7 @@ index bf97800..8799210 100644
 +    g_spurs_job_spu_num = (uint32_t)(uintptr_t)arg;
 +    JQL_LOCK();
 +    for (;;) {
++        while ((int)(uintptr_t)arg >= g_jql_active) { JQL_UNLOCK(); jql_msleep(20); JQL_LOCK(); }
 +        JqlJob* j = jql_take();
 +        if (j) { jql_run(j); continue; }
 +        /* jobs come in bursts: look again for a moment before sleeping */
@@ -444,10 +457,11 @@ index bf97800..8799210 100644
 +#else
 +        n = (int)sysconf(_SC_NPROCESSORS_ONLN) - 3;
 +#endif
-+        if (n > 5) n = 5;
++        if (n > 6) n = 6;
 +        if (n < 2) n = 0;
 +    }
-+    if (n > 8) n = 8;
++    if (n > 10) n = 10;
++    if (n > 0) { const char* m = getenv("SPURS_JQ_LANES_MAX"); const int k = m ? atoi(m) : 0; g_jql_active = n; if (k > n && k <= 10) n = k; }
 +    JQL_LOCK();
 +    if (s_jql_lanes < 0) {
 +        for (int i = 0; i < n; i++) {
@@ -488,8 +502,10 @@ index bf97800..8799210 100644
 +#include <zlib.h>
 +static gzFile s_jqd; static int s_jqd_left;
 +static void jqd_put(char k, const u32* w, int n, const void* b, u32 nb)
-+{ if (!s_jqd) return; gzwrite(s_jqd, &k, 1); if (n) gzwrite(s_jqd, w, (unsigned)n * 4); if (nb) gzwrite(s_jqd, b, nb);
++{ static SRWLOCK mu = SRWLOCK_INIT; if (k != 'M') AcquireSRWLockExclusive(&mu); if (s_jqd) {   /* several threads push */
++  gzwrite(s_jqd, &k, 1); if (n) gzwrite(s_jqd, w, (unsigned)n * 4); if (nb) gzwrite(s_jqd, b, nb);
 +  if (k != 'M' && --s_jqd_left <= 0) { gzclose(s_jqd); s_jqd = NULL; fprintf(stderr, "[cellSpursJq] frame dump done\n"); } }
++  if (k != 'M') ReleaseSRWLockExclusive(&mu); }
 +static void jqd_begin(void)
 +{
 +    const char* f = getenv("SPURS_JQ_FRAMEDUMP"); g_jq_dump_now = 0;
@@ -574,7 +590,7 @@ index bf97800..8799210 100644
 +    s_jql_push++;
 +    /* A wake is a system call, and a frame pushes hundreds of jobs: one more
 +     * lane is woken only when several jobs wait, or for the first one. */
-+    if (s_jql_sleepers && (s_jql_free >= 4 || s_jql_sleepers == s_jql_lanes)) JQL_WAKE(s_jql_work);
++    if (s_jql_sleepers && (s_jql_free >= 4 || s_jql_sleepers >= (g_jql_active < s_jql_lanes ? g_jql_active : s_jql_lanes))) JQL_WAKE(s_jql_work);
 +    JQL_UNLOCK();
 +    return CELL_OK;
 +}
@@ -582,7 +598,7 @@ index bf97800..8799210 100644
  static s32 jq_create(u32 jq_ea, u32 attr_ea, const char* name)
  {
      if (!jq_ea) return (s32)0x80410A11u;
-@@ -462,20 +777,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
+@@ -462,20 +793,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
  s32 _cellSpursJobQueuePort2PushJobBody(u32 port, u32 job, u32 sizeJobDesc,
                                         u32 tag, u32 isSync)
  {
@@ -838,10 +854,42 @@ index fa280db..3ac0bf2 100644
              cl->Dispatch((s_hud_w + 7) / 8, (s_hud_h + 7) / 8, 1);
              uav_barrier(cl, s_hud);
 diff --git a/libs/video/rsx_draw_engine.c b/libs/video/rsx_draw_engine.c
-index 11871a8..e3dec30 100644
+index 11871a8..9492f02 100644
 --- a/libs/video/rsx_draw_engine.c
 +++ b/libs/video/rsx_draw_engine.c
-@@ -3351,6 +3351,10 @@ static int eng_async_on(void)
+@@ -1574,6 +1574,31 @@ static u64 eng_bytes_hash(const u8* src, u32 span)
+     hash = (hash ^ (((u64)c2 << 32) | c3)) * P;
+     return hash ^ span;
+ }
++#elif defined(__AVX2__)
++#include <immintrin.h>
++/* 128 bytes a step: each 64-bit lane multiplies its two halves (with a key) and
++ * adds the input, then the lanes trade places, so the order of the steps counts. */
++static u64 eng_bytes_hash(const u8* src, u32 span)
++{
++    const u64 P = 1099511628211ull;
++    const __m256i k0 = _mm256_set_epi64x(0x9E3779B97F4A7C15ll, (long long)0xBF58476D1CE4E5B9ull, (long long)0x94D049BB133111EBull, 0x2545F4914F6CDD1Dll);
++    const __m256i k1 = _mm256_set_epi64x((long long)0xD6E8FEB86659FD93ull, 0x589965CC75374CC3ll, (long long)0xE7037ED1A0B428DBull, (long long)0x8EBC6AF09C88C6E3ull);
++    __m256i a[4] = { k0, k1, _mm256_xor_si256(k0, _mm256_set1_epi64x(0x55)), _mm256_xor_si256(k1, _mm256_set1_epi64x(0xAA)) };
++    u32 i = 0;
++    for (; i + 128 <= span; i += 128)
++        for (int j = 0; j < 4; j++) {
++            const __m256i d = _mm256_loadu_si256((const __m256i*)(src + i + 32u * (u32)j));
++            const __m256i x = _mm256_xor_si256(d, a[j]);
++            const __m256i m = _mm256_mul_epu32(x, _mm256_srli_epi64(x, 32));
++            a[j] = _mm256_add_epi64(_mm256_add_epi64(m, _mm256_shuffle_epi32(d, 0x4E)), _mm256_permute4x64_epi64(_mm256_add_epi64(a[j], j & 1 ? k1 : k0), 0x39));
++        }
++    u64 v[16], h = 1469598103934665603ull;
++    memcpy(v, a, sizeof v);
++    for (int j = 0; j < 16; j++) { h = (h ^ v[j]) * P; h ^= h >> 32; }
++    for (; i + 8 <= span; i += 8) { u64 w; memcpy(&w, src + i, 8); h = (h ^ w) * P; h ^= h >> 32; }
++    for (; i < span; i++) { h ^= src[i]; h *= P; }
++    return h ^ span;
++}
+ #else
+ static u64 eng_bytes_hash(const u8* src, u32 span)
+ {
+@@ -3351,6 +3376,10 @@ static int eng_async_on(void)
      if (on < 0) { const char* e = getenv("RSX_ASYNC_SHADERS"); on = !(e && e[0] == '0'); }
      return on;
  }
@@ -852,7 +900,7 @@ index 11871a8..e3dec30 100644
  #if defined(_WIN32)
  static DWORD WINAPI eng_pipe_worker(LPVOID arg)
  #else
-@@ -3377,6 +3381,10 @@ static void* eng_pipe_worker(void* arg)
+@@ -3377,6 +3406,10 @@ static void* eng_pipe_worker(void* arg)
                                              &j->layout, j->stride, j->rt_fmt, j->rt_count);
          timespec_get(&t1, TIME_UTC);
          const double ms = (double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
@@ -863,7 +911,7 @@ index 11871a8..e3dec30 100644
          if (ms >= 20.0)
              fprintf(stderr, "[pipe-slow] async build took %.1f ms (asked for in frame %u, ready in frame %u)%s\n",
                      ms, j->frame, g.frames, h ? "" : " -- FAILED");
-@@ -3397,6 +3405,7 @@ static eng_pipe_job* eng_pipe_submit(const char* vs, const char* ps, const rsx_b
+@@ -3397,6 +3430,7 @@ static eng_pipe_job* eng_pipe_submit(const char* vs, const char* ps, const rsx_b
      if (!j) return NULL;
      j->vs = strdup(vs); j->ps = strdup(ps);
      if (!j->vs || !j->ps) { free(j->vs); free(j->ps); free(j); return NULL; }
@@ -871,7 +919,7 @@ index 11871a8..e3dec30 100644
      j->rs = *rs; j->layout = *layout; j->stride = stride; j->rt_fmt = rt_fmt; j->rt_count = rt_count;
      j->frame = g.frames;
      pj_lock(&s_pj_mu);
-@@ -4177,6 +4186,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
+@@ -4177,6 +4211,7 @@ static u32 eng_pipeline_get(const rsx_vertex_layout_plan* layout,
                            fp_uc[i], fp_uc[i+1], fp_uc[i+2], fp_uc[i+3], fp_uc[i+4], fp_uc[i+5], fp_uc[i+6], fp_uc[i+7],
                            fp_uc[i+8], fp_uc[i+9], fp_uc[i+10], fp_uc[i+11], fp_uc[i+12], fp_uc[i+13], fp_uc[i+14], fp_uc[i+15]);
                fputs("*/\n", tf);
@@ -879,7 +927,121 @@ index 11871a8..e3dec30 100644
                fclose(tf);
            } } }
      /* A pipeline built mid-game stalls the FIFO walker for as long as it
-@@ -6122,6 +6132,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -4400,11 +4435,12 @@ static u64 eng_vc_hash(const u8* p, size_t n, u64 seed)
+     return eng_vc_mum(h ^ (u64)n, s1 ^ seed);
+ }
+ 
++volatile int g_rsx_vcache_off;   /* off while set: to compare in a run */
+ static int eng_vc_enabled(void)
+ {
+     static int on = -1;
+     if (on < 0) { const char* e = getenv("RSX_VCACHE"); on = !(e && e[0] == '0'); }
+-    return on;
++    return on && !g_rsx_vcache_off;
+ }
+ static unsigned long long s_vc_checked, s_vc_check_bad_total;
+ static void eng_vc_check_summary(void)
+@@ -4864,9 +4900,62 @@ static int eng_vc_fill_spans(EngVCFill* f, const rsx_vertex_fetch_plan* plan)
+     return eng_vc_hash_spans(f->span, f->n_spans, &f->content);
+ }
+ 
++/* The usual indexed draw, 16-bit indices that name most of a compact range (all
++ * of what Persona 5's Edge jobs write): the indices are decoded in one vector
++ * pass, the whole range is taken as the vertices, in order, and an index less
++ * the lowest is the vertex it names. No reference list is built or looked up. A
++ * vertex nobody names may be converted. 0, with nothing changed, for any other
++ * draw. RSX_REMAP_RANGE=0 turns it off. */
++extern int g_rsx_vfetch_run;
++extern void rsx_vertex_decode_u16(const u8* src, u32 count, u32* out, u32* lowest, u32* highest);
++static int dc_decode_run(void)
++{
++    static int on = -1;
++    if (on < 0) { const char* e = getenv("RSX_REMAP_RANGE"); on = !(e && *e == '0'); }
++    if (!on || dc.n_refs) return 0;
++    rsx_dsp_index_array ia;
++    rsx_dsp_get_index_array(&g.rsx, &ia);
++    if (ia.is_u32) return 0;
++    const u32 ia_loc = ia.location ? RSX_LOCATION_MAIN : RSX_LOCATION_LOCAL;
++    u64 total = 0;
++    for (u32 b = 0; b < dc.n_idx; b++) total += dc.idx[b].count;
++    if (total < 3 || total > 0x1000000u) return 0;
++    rsx_vertex_remap* rm = &dc.ref_remap;
++    if (total > rm->occurrence_capacity) {
++        u32* o = (u32*)realloc(rm->occurrence_to_unique, (size_t)total * 2u * sizeof(u32));
++        if (!o) return 0;
++        rm->occurrence_to_unique = o; rm->occurrence_capacity = (u32)total * 2u;
++    }
++    u32* const occ = rm->occurrence_to_unique;
++    u32 n = 0, lo = 0xFFFFFFFFu, hi = 0;
++    for (u32 b = 0; b < dc.n_idx; b++) {
++        const u32 count = dc.idx[b].count;
++        const u64 start = (u64)ia.offset + (u64)dc.idx[b].first * 2u;
++        if (!count) continue;
++        if (start + (u64)count * 2u > 0x100000000ull) return 0;
++        const u8* p = eng_fetch_ptr(NULL, ia_loc, (u32)start, count * 2u);
++        if (!p) return 0;
++        rsx_vertex_decode_u16(p, count, occ + n, &lo, &hi);
++        n += count;
++    }
++    const u32 span = hi - lo + 1u, base = rsx_dsp_vertex_data_base_index(&g.rsx);
++    if (span > n + (n >> 2)) return 0;
++    if (rsx_dsp_restart_index_enabled(&g.rsx, 0)) { const u32 rv = rsx_dsp_restart_index(&g.rsx); if (rv >= lo && rv <= hi) return 0; }
++    if ((u64)base + hi > 0x000FFFFFu) return 0;          /* the element number wraps at 20 bits */
++    if (!dc_reserve_refs(span)) return 0;
++    if (lo) for (u32 i = 0; i < n; i++) occ[i] -= lo;   /* most start at 0 */
++    rsx_vertex_ref* restrict const refs = dc.refs;
++    for (u32 i = 0; i < span; i++) { refs[i].vertex_id = lo + i; refs[i].base_index = base; }
++    dc.n_refs = span;
++    dc.n_source_refs = n;
++    dc.refs_remapped = 1;
++    return 1;
++}
++
+ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+                      EngVCFill* vc_fill)
+ {
++    int run = 0;
+     /* The index bytes are hashed before they are read; see the cache note. */
+     if (vc_fill && vc_fill->ok && !eng_vc_hash_indices(&vc_fill->content))
+         vc_fill->ok = 0;
+@@ -4875,7 +4964,8 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+         for (u32 i = 0; i < dc.arr[b].count && dc.fetch_ok; i++)
+             if (!dc_push_ref(dc.arr[b].first + i, 0)) dc.fetch_ok = 0;
+ 
+-    if (dc.n_idx && dc.fetch_ok) {
++    if (allow_remap && dc.n_idx && !dc.n_arr && dc.fetch_ok && !eng_slow()) run = dc_decode_run();
++    if (dc.n_idx && dc.fetch_ok && !run) {
+         const u32 base_index = rsx_dsp_vertex_data_base_index(&g.rsx);
+         rsx_dsp_index_array ia;
+         rsx_dsp_get_index_array(&g.rsx, &ia);
+@@ -4919,14 +5009,14 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+     }
+     if (!dc.fetch_ok) return;
+ 
+-    dc.n_source_refs = dc.n_refs;
++    if (!run) dc.n_source_refs = dc.n_refs;
+     /* Only a topology this engine rebuilds through an index buffer may share
+      * repeated references. A line strip or a point list is drawn in the order
+      * it arrived, so collapsing duplicates would reorder it. */
+     int repeats = dc.n_idx != 0;    /* array draws whose ranges follow one another repeat no vertex */
+     for (u32 b = 1; b < dc.n_arr && !repeats; b++)
+         repeats = (u64)dc.arr[b].first < (u64)dc.arr[b - 1].first + dc.arr[b - 1].count;
+-    if (allow_remap && dc.n_refs > 1 && (repeats || eng_slow())) {
++    if (!run && allow_remap && dc.n_refs > 1 && (repeats || eng_slow())) {
+         u32 unique = dc.n_refs;
+         if (rsx_vertex_remap_build(&dc.ref_remap, dc.refs, dc.n_refs, &unique)) {
+             dc.refs_remapped = unique < dc.n_refs;
+@@ -4960,7 +5050,9 @@ static void dc_fetch(const rsx_vertex_layout_plan* layout, int allow_remap,
+             }
+         }
+     } else {
++        g_rsx_vfetch_run = run;
+         const int ok = rsx_vertex_fetch_all(&dc.fetch_plan, dc.refs, dc.n_refs, dc.verts);
++        g_rsx_vfetch_run = 0;
+         if (vf_mode == 2) {
+             static u8* ref_buf; static u64 ref_cap;
+             static unsigned long draws, bad_draws, bad_bytes;
+@@ -6122,6 +6214,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
          }
      }
  #endif
@@ -887,7 +1049,7 @@ index 11871a8..e3dec30 100644
      rsx_vp_set_epilogue_branch_bits(xf, rsx_dsp_reg(&g.rsx, 0x1FF8u));
      /* The 8 KB block is staged again only when a constant, the viewport or
       * the point size changed since the last draw; otherwise the backend
-@@ -6193,7 +6204,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6193,7 +6286,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
                for (u32 k = 0; k < g.fp_constants.count; k++) {
                    const float* c = (const float*)g.fp_constants.values[k];
                    fprintf(stderr, " c%u=(%.6g %.6g %.6g %.6g)", k, c[0], c[1], c[2], c[3]); }
@@ -897,7 +1059,7 @@ index 11871a8..e3dec30 100644
                const char* td = getenv("RSX_FPCONST_TEXDUMP");
                for (u32 u = 0; u < RSX_DSP_NUM_TEXTURES; u++) {
                    rsx_dsp_texture t; rsx_dsp_get_texture(&g.rsx, u, &t);
-@@ -6227,7 +6240,12 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6227,7 +6322,12 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
        const u32 win = wpos_window ? rsx_dsp_reg(&g.rsx, 0x1D88) : 0u;
        alpha[1] = ((win >> 12) & 0xFu) ? (float)(win & 0xFFFu) : 0.0f;
        alpha[2] = ((win >> 16) & 0xFu) ? -0.5f : 0.0f;
@@ -911,7 +1073,7 @@ index 11871a8..e3dec30 100644
      if (point_key) {
          float* grid = (float*)(fp_block + fp_base_rows * 16u);
          rsx_point_sprite_grid(1u, 1u, grid);
-@@ -6695,6 +6713,12 @@ static void eng_surface_dump_now(void)
+@@ -6695,6 +6795,12 @@ static void eng_surface_dump_now(void)
                  sum[0] / n, sum[1] / n, sum[2] / n, mx[0], mx[1], mx[2], nan);
          if (fp16 || !f32) fprintf(stderr, " alpha mean=%.4g min=%.4g max=%.4g", asum / n, amin, amax);   /* RGBA8 too: an RGBM-style target keeps its scale there */
          fprintf(stderr, " -> %s\n", path);
@@ -974,10 +1136,10 @@ index 6b74ece..ba4ced2 100644
       * unpack opcode, so every other program's generated HLSL is unchanged. */
      if (uses_pack) out_puts(&p,
 diff --git a/libs/video/rsx_vertex_compact.c b/libs/video/rsx_vertex_compact.c
-index ff39e7c..ebea2f3 100644
+index ff39e7c..d131381 100644
 --- a/libs/video/rsx_vertex_compact.c
 +++ b/libs/video/rsx_vertex_compact.c
-@@ -1008,9 +1008,15 @@ static inline const u8* rsx_fa_source(const rsx_vertex_fetch_plan* plan,
+@@ -1008,14 +1008,106 @@ static inline const u8* rsx_fa_source(const rsx_vertex_fetch_plan* plan,
   * the per-format loops read straight from it, without rsx_fa_source's per-vertex element and bounds
   * work. Same values as the general loops. A port may clear g_rsx_vfetch_fast (live A/B). */
  volatile int g_rsx_vfetch_fast = 1;
@@ -995,16 +1157,115 @@ index ff39e7c..ebea2f3 100644
  #else
  static __thread u32* s_fa_off;
  static __thread u32 s_fa_off_cap;
-@@ -1042,7 +1048,7 @@ int rsx_vertex_fetch_all(
+ #endif
+ 
++#if RSX_FA_SIMD
++/* Vertices one after the other from s on, for a draw whose references are one
++ * ascending run: no offset table, and a vector a time. 0: not a format done
++ * here. The last vertex is loaded without reading past its own bytes. */
++static int rsx_fa_run(const u8* s, size_t fs, u8* d, size_t ds, u32 count, u32 type, u32 n, u32 elem_size)
++{
++    const __m128i one = n == 4 ? _mm_setzero_si128() : _mm_setr_epi32(0, 0, 0, 0x3F800000);
++    u8 tail[16] = { 0 };
++    memcpy(tail, s + (size_t)(count - 1u) * fs, elem_size < 16u ? elem_size : 16u);
++    u8* const dl = d + (size_t)(count - 1u) * ds;
++    /* a whole vector may be read at every vertex 16 bytes before the end of the last one */
++    u32 full = 0;
++    if (fs) { const u64 end = (u64)(count - 1u) * fs + elem_size; if (end >= 16u) { const u64 k = (end - 16u) / fs + 1u; full = k < count ? (u32)k : count; } }
++    if (full + 16u < count) return 0;
++#define RSX_FA_RUN(EXPR) do {                                                              \
++        u32 i = 0;                                                                         \
++        for (; i < full; i++) { _mm_prefetch((const char*)(s + i * fs + 640u), _MM_HINT_T0); const __m128i w = _mm_loadu_si128((const __m128i*)(s + i * fs)); _mm_storeu_ps((float*)(d + i * ds), EXPR); } \
++        for (; i + 1u < count; i++) { u8 t[16] = { 0 }; memcpy(t, s + i * fs, elem_size < 16u ? elem_size : 16u); const __m128i w = _mm_loadu_si128((const __m128i*)t); _mm_storeu_ps((float*)(d + i * ds), EXPR); } \
++        { const __m128i w = _mm_loadu_si128((const __m128i*)tail); _mm_storeu_ps((float*)dl, EXPR); }  \
++    } while (0)
++    if (type == RSX_VTX_TYPE_FLOAT) {
++        const __m128i sh = n == 4 ? _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12)
++                         : n == 3 ? _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, -1, -1, -1, -1)
++                         : n == 2 ? _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, -1, -1, -1, -1, -1, -1, -1, -1)
++                                  : _mm_setr_epi8(3, 2, 1, 0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1);
++        RSX_FA_RUN(_mm_castsi128_ps(_mm_or_si128(_mm_shuffle_epi8(w, sh), one)));
++        return 1;
++    }
++    if (type == RSX_VTX_TYPE_UNORM8 && n == 4) {
++        const __m128 k = _mm_set1_ps(255.0f);
++        RSX_FA_RUN(_mm_div_ps(_mm_cvtepi32_ps(_mm_cvtepu8_epi32(w)), k));
++        return 1;
++    }
++    if (type == RSX_VTX_TYPE_HALF) {
++        /* sign | (exp + 112) << 23 | man << 13; exp 0 gives a signed zero, 31 an infinity or NaN */
++        const __m128i sh = _mm_setr_epi8(1, 0, -1, -1, n > 1 ? 3 : -1, n > 1 ? 2 : -1, -1, -1, n > 2 ? 5 : -1, n > 2 ? 4 : -1, -1, -1, n > 3 ? 7 : -1, n > 3 ? 6 : -1, -1, -1);
++        const __m128i me = _mm_set1_epi32(0x7FFF), ms = _mm_set1_epi32(0x8000), bias = _mm_set1_epi32(112 << 23);
++        const __m128i lo = _mm_set1_epi32(0x03FF), hi = _mm_set1_epi32(0x7BFF);
++#define H (_mm_shuffle_epi8(w, sh))
++#define E (_mm_and_si128(H, me))
++        RSX_FA_RUN(_mm_castsi128_ps(_mm_or_si128(one, _mm_or_si128(_mm_slli_epi32(_mm_and_si128(H, ms), 16),
++            _mm_and_si128(_mm_cmpgt_epi32(E, lo),
++                _mm_add_epi32(_mm_add_epi32(_mm_slli_epi32(E, 13), bias), _mm_and_si128(_mm_cmpgt_epi32(E, hi), bias)))))));
++#undef H
++#undef E
++        return 1;
++    }
++    if (type == RSX_VTX_TYPE_CMP32) {
++        const __m128i up = _mm_setr_epi32(21, 10, 0, 0), dn = _mm_setr_epi32(21, 21, 22, 0);
++        const __m128i sh = _mm_setr_epi8(3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0);
++        const __m128 dv = _mm_setr_ps(1023.0f, 1023.0f, 511.0f, 1.0f);
++        RSX_FA_RUN(_mm_div_ps(_mm_cvtepi32_ps(_mm_blend_epi32(_mm_srav_epi32(_mm_sllv_epi32(_mm_shuffle_epi8(w, sh), up), dn), _mm_set1_epi32(1), 8)), dv));
++        return 1;
++    }
++    return 0;
++#undef RSX_FA_RUN
++}
++#endif
++
++/* Set by the caller around rsx_vertex_fetch_all when refs is one run: the same
++ * base index, vertex ids each one more than the last. */
++int g_rsx_vfetch_run;
++
++/* `count` big-endian 16-bit indices into out, native; their lowest and highest. */
++void rsx_vertex_decode_u16(const u8* src, u32 count, u32* out, u32* lowest, u32* highest)
++{
++    u32 lo = *lowest, hi = *highest, i = 0;
++#if RSX_FA_SIMD
++    if (count >= 8) {
++        const __m128i sw = _mm_setr_epi8(1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14);
++        __m128i mn = _mm_set1_epi16(-1), mx = _mm_setzero_si128();
++        for (; i + 8 <= count; i += 8) {
++            _mm_prefetch((const char*)(src + (size_t)i * 2u + 512u), _MM_HINT_T0);
++            const __m128i v = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(src + (size_t)i * 2u)), sw);
++            mn = _mm_min_epu16(mn, v); mx = _mm_max_epu16(mx, v);
++            _mm256_storeu_si256((__m256i*)(out + i), _mm256_cvtepu16_epi32(v));
++        }
++        const u32 a = (u32)_mm_extract_epi16(_mm_minpos_epu16(mn), 0);
++        const u32 b = 0xFFFFu - (u32)_mm_extract_epi16(_mm_minpos_epu16(_mm_xor_si128(mx, _mm_set1_epi16(-1))), 0);
++        lo = a < lo ? a : lo; hi = b > hi ? b : hi;
++    }
++#endif
++    for (; i < count; i++) { const u32 v = rsx_fa_be16(src + (size_t)i * 2u); out[i] = v; lo = v < lo ? v : lo; hi = v > hi ? v : hi; }
++    *lowest = lo; *highest = hi;
++}
++
+ int rsx_vertex_fetch_all(
+     const rsx_vertex_fetch_plan* plan, const rsx_vertex_ref* refs, u32 count,
+     u8* out)
+@@ -1042,7 +1134,15 @@ int rsx_vertex_fetch_all(
          const u32 n = size < 4 ? size : 4;
          if (g_rsx_vfetch_fast && fetch->stable_base && !plan->inline_data && count &&
              rsx_vertex_freq_plain(fetch->desc.frequency, (plan->divider_mask >> attr) & 1u) &&
 -            type >= RSX_VTX_TYPE_SNORM16 && type <= RSX_VTX_TYPE_UINT8 && type != RSX_VTX_TYPE_CMP32) {
 +            type >= RSX_VTX_TYPE_SNORM16 && type <= RSX_VTX_TYPE_UINT8 && (type != RSX_VTX_TYPE_CMP32 || RSX_FA_SIMD)) {
++#if RSX_FA_SIMD
++            if (g_rsx_vfetch_run) {
++                const u32 e = ((refs[0].vertex_id + refs[0].base_index) & 0x000FFFFFu) - fetch->stable_first;
++                if ((u64)e + count - 1u <= (u64)(fetch->stable_last - fetch->stable_first) &&
++                    rsx_fa_run(fetch->stable_base + (size_t)e * fetch->stride, fetch->stride, col, ostride, count, type, n, fetch->elem_size))
++                    continue;
++            }
++#endif
              if (!off_ready || off_first != fetch->stable_first) {
                  if (count > s_fa_off_cap) {
                      u32 cap = s_fa_off_cap ? s_fa_off_cap : 4096u;
-@@ -1064,6 +1070,41 @@ int rsx_vertex_fetch_all(
+@@ -1064,6 +1164,41 @@ int rsx_vertex_fetch_all(
              const size_t fs = fetch->stride;
              const u32* const off = s_fa_off;
  #define RSX_FF_LOOP(...)                                                                   for (u32 i = 0; i < count; i++) {                                                  float* v = (float*)(col + (size_t)i * ostride);                                const u8* s = base + (size_t)off[i] * fs;                                      v[0] = v[1] = v[2] = 0.0f; v[3] = 1.0f;                                        __VA_ARGS__                                                                }
@@ -1046,7 +1307,7 @@ index ff39e7c..ebea2f3 100644
              switch (type) {
              case RSX_VTX_TYPE_FLOAT:
                  if (n == 3) RSX_FF_LOOP(v[0] = rsx_fa_f32(rsx_fa_be32(s)); v[1] = rsx_fa_f32(rsx_fa_be32(s + 4));
-@@ -1333,6 +1374,34 @@ int rsx_vertex_remap_build(
+@@ -1333,6 +1468,34 @@ int rsx_vertex_remap_build(
          remap->occurrence_capacity = count;
      }
  
@@ -1109,6 +1370,53 @@ index cf8c3fb..f0d2314 100644
  #else
  static __thread uintptr_t t_last_fault;
  static __thread unsigned t_retries;
+diff --git a/runtime/spu/spu_helpers.h b/runtime/spu/spu_helpers.h
+index dc40e89..d0a6a94 100644
+--- a/runtime/spu/spu_helpers.h
++++ b/runtime/spu/spu_helpers.h
+@@ -2977,31 +2977,31 @@ static const uint8_t spu_byte_idx_tab[48][16] = {
+ #undef SPU_BI_R
+ static inline u128 spu_rotqby_tab_ref(u128 a, u128 b) { return spu_rotqby_ref(a, b); }
+ static inline u128 spu_shlqby_tab_ref(u128 a, u128 b) { return spu_shlqby_ref(a, b); }
+-#if defined(SPU_X86_VECTOR)
++#if SPU_X86   /* was SPU_X86_VECTOR, which nothing defines: x86 ran the byte loops below */
+ static inline __m128i spu__xsel(__m128i m, __m128i t, __m128i f) { return _mm_or_si128(_mm_and_si128(m, t), _mm_andnot_si128(m, f)); }
+ static inline u128 spu_shufb_insb(u128 a, u128 b, u128 c) {
+-    const __m128i m = _mm_cmpeq_epi8(spu__xld(c), _mm_set1_epi8(3));
+-    return spu__xst(spu__xsel(m, _mm_shuffle_epi8(spu__xld(a), _mm_setzero_si128()), spu__xld(b)));
++    const __m128i m = _mm_cmpeq_epi8(spu__xl(c), _mm_set1_epi8(3));
++    return spu__xs(spu__xsel(m, _mm_shuffle_epi8(spu__xl(a), _mm_setzero_si128()), spu__xl(b)));
+ }
+ static inline u128 spu_shufb_insh(u128 a, u128 b, u128 c) {
+-    const __m128i m = _mm_cmpeq_epi16(spu__xld(c), _mm_set1_epi16(0x0203));
+-    return spu__xst(spu__xsel(m, _mm_shuffle_epi32(_mm_shufflelo_epi16(spu__xld(a), 0), 0), spu__xld(b)));
++    const __m128i m = _mm_cmpeq_epi16(spu__xl(c), _mm_set1_epi16(0x0203));
++    return spu__xs(spu__xsel(m, _mm_shuffle_epi32(_mm_shufflelo_epi16(spu__xl(a), 0), 0), spu__xl(b)));
+ }
+ static inline u128 spu_shufb_insw(u128 a, u128 b, u128 c) {
+-    const __m128i m = _mm_cmpeq_epi32(spu__xld(c), _mm_set1_epi32(0x00010203));
+-    return spu__xst(spu__xsel(m, _mm_shuffle_epi32(spu__xld(a), 0), spu__xld(b)));
++    const __m128i m = _mm_cmpeq_epi32(spu__xl(c), _mm_set1_epi32(0x00010203));
++    return spu__xs(spu__xsel(m, _mm_shuffle_epi32(spu__xl(a), 0), spu__xl(b)));
+ }
+ static inline u128 spu_shufb_insd(u128 a, u128 b, u128 c) {
+-    const __m128i C = spu__xld(c);
++    const __m128i C = spu__xl(c);
+     const __m128i m = _mm_or_si128(_mm_cmpeq_epi32(C, _mm_set1_epi32(0x00010203)),
+                                    _mm_cmpeq_epi32(C, _mm_set1_epi32(0x04050607)));
+-    return spu__xst(spu__xsel(m, _mm_unpacklo_epi64(spu__xld(a), spu__xld(a)), spu__xld(b)));
++    return spu__xs(spu__xsel(m, _mm_unpacklo_epi64(spu__xl(a), spu__xl(a)), spu__xl(b)));
+ }
+ static inline u128 spu_rotqby_tab(u128 a, u128 b) {
+-    return spu__xst(_mm_shuffle_epi8(spu__xld(a), _mm_load_si128((const __m128i*)spu_byte_idx_tab[b._u32[0] & 15])));
++    return spu__xs(_mm_shuffle_epi8(spu__xl(a), _mm_load_si128((const __m128i*)spu_byte_idx_tab[b._u32[0] & 15])));
+ }
+ static inline u128 spu_shlqby_tab(u128 a, u128 b) {
+-    return spu__xst(_mm_shuffle_epi8(spu__xld(a), _mm_load_si128((const __m128i*)spu_byte_idx_tab[16 + (b._u32[0] & 31)])));
++    return spu__xs(_mm_shuffle_epi8(spu__xl(a), _mm_load_si128((const __m128i*)spu_byte_idx_tab[16 + (b._u32[0] & 31)])));
+ }
+ #elif defined(__ARM_NEON) && !defined(SPU_SCALAR_HELPERS) && !defined(SPU_SCALAR_INT)
+ static inline u128 spu_shufb_insb(u128 a, u128 b, u128 c) {
 diff --git a/runtime/spu/spu_interp.c b/runtime/spu/spu_interp.c
 index db21845..7b83329 100644
 --- a/runtime/spu/spu_interp.c

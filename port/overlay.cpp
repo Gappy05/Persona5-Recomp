@@ -9,6 +9,7 @@
 #include <string.h>
 #include "rsx_draw_engine.h"
 extern "C" {
+extern volatile int g_jql_active, g_rsx_vcache_off;
 extern volatile unsigned g_rsx_pipe_asked, g_rsx_pipe_built;
 extern volatile unsigned long long g_rsx_pipe_last_id[8];
 extern volatile float g_rsx_pipe_last_ms[8];
@@ -107,7 +108,7 @@ static void draw(const rsx_overlay_frame* f, void*)
     fill(l, rt, fps >= 29 ? good : fps >= 20 ? mid : bad, n, s_r);
     snprintf(t, sizeof t, "%.1f ms  max %.0f", ms, worst);
     n = text(0, x + 9 * 6 * k, y, k, t, w, h); y += lh;
-    snprintf(t, sizeof t, "SPU %.0f jobs %.1f ms", jn, jms);
+    snprintf(t, sizeof t, "SPU %.0f jobs %.1f ms x%d%s", jn, jms, g_jql_active > 99 ? 0 : g_jql_active, g_rsx_vcache_off ? " V-" : "");
     n = text(n, x, y, k, t, w, h); y += lh;
     fill(l, rt, white, n, s_r);
     if (pipes) {

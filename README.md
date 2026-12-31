@@ -46,9 +46,9 @@ L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : a
 
 | Scène | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
 |---|---|---|
-| Menu principal | 60 à 70 FPS | 94 à 110 FPS |
+| Menu principal | 85 à 92 FPS | 94 à 110 FPS |
 | Palais du début | 90 FPS | pas testé |
-| Tokyo | 50 FPS | pas testé |
+| Tokyo (Yongen-Jaya) | 50 à 70 FPS | pas testé |
 
 La suite est dans [Avancement](docs/AVANCEMENT.md).
 
