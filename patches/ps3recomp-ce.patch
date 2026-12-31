@@ -511,6 +511,121 @@ index bf97800..8799210 100644
 +    if (rc == CELL_OK && q == &s_queues[0] && s_jql_lanes > 0) { JQL_LOCK(); if (s_jql_sleepers && s_jql_free > 1) JQL_WAKEALL(s_jql_work); jql_drain(); JQL_UNLOCK(); }
 +    return rc;
  }
+diff --git a/libs/system/cellGame.c b/libs/system/cellGame.c
+index 1c3d4c56..74c4abc6 100644
+--- a/libs/system/cellGame.c
++++ b/libs/system/cellGame.c
+@@ -23,6 +23,7 @@
+ #  define HOST_STAT_T   struct __stat64
+ #else
+ #  include <unistd.h>
++#  include <dirent.h>
+ #  include <sys/types.h>
+ #  include <sys/statvfs.h>
+ #  define HOST_MKDIR(p) mkdir(p, 0755)
+@@ -820,6 +821,75 @@ s32 cellGameCreateGameData(CellGameSetInitParams* init, char* tmp_contentInfoPat
+     return CELL_OK;
+ }
+ 
++/* A PS3 game directory name: letters, digits, '-' and '_' only. */
++static int is_game_dir_name(const char* s)
++{
++    size_t n = 0;
++    for (; s[n]; n++) {
++        char c = s[n];
++        if (n >= 63 || !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
++                         (c >= '0' && c <= '9') || c == '-' || c == '_'))
++            return 0;
++    }
++    return n > 0;
++}
++
++/* Delete a host directory and what it holds. Links are removed, not followed.
++ * Returns 0 on success. */
++static int delete_tree(const char* path)
++{
++    char child[1024];
++    int rc = 0;
++#ifdef _WIN32
++    DWORD root = GetFileAttributesA(path);
++    if (root == INVALID_FILE_ATTRIBUTES)
++        return -1;
++    if (!(root & FILE_ATTRIBUTE_REPARSE_POINT)) {
++        WIN32_FIND_DATAA fd;
++        int n = snprintf(child, sizeof(child), "%s/*", path);
++        if (n < 0 || (size_t)n >= sizeof(child))
++            return -1;
++        HANDLE h = FindFirstFileA(child, &fd);
++        if (h == INVALID_HANDLE_VALUE)
++            return -1;
++        do {
++            if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
++                continue;
++            n = snprintf(child, sizeof(child), "%s/%s", path, fd.cFileName);
++            if (n < 0 || (size_t)n >= sizeof(child))
++                rc = -1;
++            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
++                rc |= delete_tree(child);
++            else if (!DeleteFileA(child))
++                rc = -1;
++        } while (FindNextFileA(h, &fd));
++        FindClose(h);
++    }
++    return RemoveDirectoryA(path) ? rc : -1;
++#else
++    struct stat st;
++    if (lstat(path, &st) != 0)
++        return -1;
++    if (!S_ISDIR(st.st_mode))
++        return unlink(path);
++    DIR* d = opendir(path);
++    if (!d)
++        return -1;
++    struct dirent* e;
++    while ((e = readdir(d)) != NULL) {
++        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
++            continue;
++        int n = snprintf(child, sizeof(child), "%s/%s", path, e->d_name);
++        if (n < 0 || (size_t)n >= sizeof(child))
++            rc = -1;
++        else
++            rc |= delete_tree(child);
++    }
++    closedir(d);
++    return rmdir(path) == 0 ? rc : -1;
++#endif
++}
++
+ s32 cellGameDeleteGameData(const char* dirName)
+ {
+     uintptr_t raw = (uintptr_t)dirName;
+@@ -831,9 +901,23 @@ s32 cellGameDeleteGameData(const char* dirName)
+     if (!raw)
+         return CELL_GAME_ERROR_PARAM;
+ 
+-    /* We won't recursively delete host directories for safety.
+-       Just report success. The game should handle this gracefully. */
+-    printf("[cellGame] WARNING: DeleteGameData not performing recursive delete for safety\n");
++    /* The name becomes a host path: accept only a plain directory name, so the
++     * deletion can never leave the /dev_hdd0/game directory. */
++    if (!is_game_dir_name(host_dir))
++        return CELL_GAME_ERROR_PARAM;
++
++    char path[CELL_GAME_PATH_MAX];
++    int n = snprintf(path, sizeof(path), "%s/%s", content_root(), host_dir);
++    if (n < 0 || (size_t)n >= sizeof(path))
++        return CELL_GAME_ERROR_PARAM;
++
++    HOST_STAT_T st;
++    if (HOST_STAT(path, &st) != 0)
++        return CELL_OK;   /* already gone */
++    if (delete_tree(path) != 0) {
++        printf("[cellGame] DeleteGameData: could not delete %s\n", path);
++        return CELL_GAME_ERROR_ACCESS_ERROR;
++    }
+     return CELL_OK;
+ }
+ 
 diff --git a/libs/video/rsx_d3d12_engine.c b/libs/video/rsx_d3d12_engine.c
 index 0910d7e..ff1e461 100644
 --- a/libs/video/rsx_d3d12_engine.c
