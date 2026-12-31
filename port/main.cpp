@@ -105,6 +105,7 @@ extern int     g_sys_process_exit_called;
 extern int32_t g_sys_process_exit_code;
 
 /* Host-provided symbols the runtime and the HLE libraries link against. */
+#include "ps3emu/vm_watch.h"
 uint8_t* vm_base = nullptr;
 extern uint32_t ppu_vm_size;                  /* ppu_loader.cpp: the OOB guard */
 
@@ -364,8 +365,16 @@ static LONG WINAPI vm_commit_veh(EXCEPTION_POINTERS* ep)
         ULONG_PTR fault = ep->ExceptionRecord->ExceptionInformation[1];
         uintptr_t base  = (uintptr_t)vm_base;
         if (vm_base && fault >= base && fault < base + VM_SIZE) {
+            /* A write to a page the texture watch protects: open now, and noted. */
+            if (vm_watch_fault(fault, ep->ExceptionRecord->ExceptionInformation[0] == 1))
+                return EXCEPTION_CONTINUE_EXECUTION;
+            /* Another thread may have dealt with the same page meanwhile. */
+            MEMORY_BASIC_INFORMATION mi;
+            if (VirtualQuery((void*)fault, &mi, sizeof mi) && mi.State == MEM_COMMIT)
+                return mi.Protect == PAGE_READWRITE ? EXCEPTION_CONTINUE_EXECUTION : EXCEPTION_CONTINUE_SEARCH;
+            /* Not a plain MEM_COMMIT: that would open watched pages beside it. */
             void* page = (void*)(fault & ~(uintptr_t)0xFFFF);
-            if (VirtualAlloc(page, 0x10000, MEM_COMMIT, PAGE_READWRITE))
+            if (vm_commit_reserved(page, 0x10000))
                 return EXCEPTION_CONTINUE_EXECUTION;
         }
     }
@@ -387,6 +396,8 @@ static bool alloc_guest_vm(void)
     if (!vm_base) vm_base = (uint8_t*)VirtualAlloc(NULL, VM_SIZE, MEM_RESERVE, PAGE_READWRITE);
     printf("[boot] guest arena at %p\n", (void*)vm_base);
     ppu_vm_size = 0;              /* the whole space is backed; no OOB guard needed */
+    /* Textures are hashed again only when written (RSX_TEX_WATCH=0: every frame). */
+    if (vm_base) vm_watch_init(vm_base, 0x100000000ull);
 #else
     /* No vectored exception handlers off Windows, so the arena is mapped up
      * front and lazily backed by the OS: only pages the title touches cost
