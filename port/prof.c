@@ -38,6 +38,8 @@ static void prof(const char* path)
     CloseHandle(snap);
     FILETIME a, b, k0[128], u0[128], k1, u1;
     for (int i = 0; i < n; i++) GetThreadTimes(th[i], &a, &b, &k0[i], &u0[i]);
+    extern unsigned long long g_rsx_vfa_jobs, g_rsx_vfa_drains, g_rsx_vfa_own; extern uint32_t g_rsx_engine_frame;
+    const unsigned long long v0 = g_rsx_vfa_jobs, v1 = g_rsx_vfa_drains, v2 = g_rsx_vfa_own; const uint32_t fr = g_rsx_engine_frame;
     const ULONGLONG t0 = GetTickCount64(); unsigned rounds = 0;
     while (GetTickCount64() - t0 < 6000) {
         for (int i = 0; i < n; i++) {
@@ -55,6 +57,8 @@ static void prof(const char* path)
     }
     FILE* f = fopen(path, "wb");
     if (!f) return;
+    { const double k = g_rsx_engine_frame - fr ? g_rsx_engine_frame - fr : 1;
+      fprintf(stderr, "[prof] %.0f frames; a frame: %.0f draws left to the vertex thread, %.1f waits, %.1f done by the waiter\n", k, (g_rsx_vfa_jobs - v0) / k, (g_rsx_vfa_drains - v1) / k, (g_rsx_vfa_own - v2) / k); }
     fprintf(f, "rounds %u base %llX\n", rounds, (unsigned long long)(uintptr_t)m);
     for (int i = 0; i < n; i++) { GetThreadTimes(th[i], &a, &b, &k1, &u1);
         #define T(x) (((ULONGLONG)(x).dwHighDateTime << 32 | (x).dwLowDateTime) / 10000ull)
@@ -71,9 +75,11 @@ static DWORD WINAPI prof_thread(LPVOID path)
     if (getenv("P5_PROF_NOW")) { Sleep(atoi(getenv("P5_PROF_NOW"))); prof((const char*)path); return 0; }
     extern volatile int g_jq_dump_now;   /* F5: SPURS_JQ_FRAMEDUMP, one frame's jobs, and RSX_CAPTURE */
     extern volatile int g_jql_active;   /* F6 / F7: one job lane less / more */
+    extern int g_rsx_vfetch_thread;      /* F9: the vertex thread off / on */
     extern volatile int g_rsx_vcache_off;   /* F8: the vertex cache off / on */
     for (;; Sleep(20)) {
         DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F9) & 0x8000)) { g_rsx_vfetch_thread = !g_rsx_vfetch_thread; Sleep(400); }
         if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F8) & 0x8000)) { g_rsx_vcache_off ^= 1; Sleep(400); }
         if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F6) & 0x8000)) { if (g_jql_active > 1) g_jql_active--; Sleep(400); }
         if (pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F7) & 0x8000)) { if (g_jql_active < 10) g_jql_active++; Sleep(400); }

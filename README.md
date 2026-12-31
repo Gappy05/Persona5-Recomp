@@ -50,7 +50,7 @@ Le jeu est bloqué à 30 FPS, comme sur PS3 : sa vitesse dépend du nombre d'ima
 |---|---|---|
 | Menu principal | 85 à 92 FPS | 94 à 110 FPS |
 | Palais du début | 90 FPS | pas testé |
-| Tokyo (Yongen-Jaya) | 50 à 70 FPS, 45 au plus chargé | pas testé |
+| Tokyo (Yongen-Jaya) | 57 à 80 FPS | pas testé |
 
 La suite est dans [Avancement](docs/AVANCEMENT.md).
 
