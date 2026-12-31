@@ -58,6 +58,47 @@ def missed(elf, code, base):
     return out
 
 
+def prune_calls(s):
+    """Around a direct call the register-cached code stores every register it holds and
+    loads them all back. The callee, with all it can reach, reads and writes a known few:
+    store only what it reads, load only what it writes. Whatever can leave through an
+    indirect branch keeps the full set."""
+    body = {}
+    for m in re.finditer(r'^static void (\w+_rc)\(spu_context\* ctx\) \{\n(.*?)^\}\n', s, re.M | re.S): body[m[1]] = m[2]
+    every = frozenset(range(128))
+    wr = {n: set(map(int, re.findall(r'ctx->gpr\[(\d+)\](?:\._\w+\[\d\])? = ', b))) for n, b in body.items()}
+    # (what a call's own stores and loads mention is not the function's doing: left out below)
+    call = re.compile(r'^    ((?:ctx->gpr\[\d+\] = r\d+; ?)+)\n    (ctx->gpr\[\d+\] = spu_link\(0x\w+\); \{[^\n]*? (\w+_rc)\(ctx\); spu_drain_call\(ctx, 0x\w+\);[^\n]*)\n(    (?:r\d+ = ctx->gpr\[\d+\]; ?)+\n)?', re.M)
+    rd = {}
+    for n, b in body.items():
+        # stored, then read by nobody but the reload: what is left are the loads at the entry and plain uses
+        t = call.sub(lambda m: '    ' + m[2] + '\n', b)
+        t = re.sub(r'ctx->gpr\[\d+\] = r\d+;', '', t)
+        rd[n] = set(map(int, re.findall(r'ctx->gpr\[(\d+)\](?! = )', t)))
+        if re.search(r'SPU_IB_DISPATCH|spu_indirect_branch|spu_unsupported|gpr\[[^\d]', t): rd[n] = set(every); wr[n] = set(every)
+    to = {n: set(re.findall(r'\b(\w+_func_[0-9A-F]{8}_rc)\b', b)) for n, b in body.items()}
+    for n in to:
+        if to[n] - set(body): rd[n] = set(every); wr[n] = set(every)
+    again = True
+    while again:
+        again = False
+        for n in body:
+            for k in to[n]:
+                if k in body and (not rd[k] <= rd[n] or not wr[k] <= wr[n]): rd[n] |= rd[k]; wr[n] |= wr[k]; again = True
+    cut = [0, 0, 0]
+    def sub(m):
+        r, w = rd.get(m[3], every), wr.get(m[3], every)
+        link = int(re.match(r'ctx->gpr\[(\d+)\]', m[2])[1])
+        st = re.findall(r'ctx->gpr\[(\d+)\] = r\d+;', m[1]); ld = re.findall(r'r(\d+) = ctx->gpr\[\d+\];', m[4] or '')
+        st2 = [x for x in st if int(x) in r]; ld2 = [x for x in ld if int(x) in w or int(x) == link]
+        cut[0] += 1; cut[1] += len(st) + len(ld); cut[2] += len(st2) + len(ld2)
+        return ('    ' + ' '.join('ctx->gpr[%s] = r%s;' % (x, x) for x in st2) + '\n' if st2 else '') + '    ' + m[2] + '\n' + \
+               ('    ' + ' '.join('r%s = ctx->gpr[%s];' % (x, x) for x in ld2) + '\n' if ld2 else '')
+    s = call.sub(sub, s)
+    print('    %d calls: %d register moves, %d kept' % tuple(cut))
+    return s
+
+
 def specialise(s, least=6):
     """A function that takes shuffle masks in registers its callers load with a
     constant gets a twin with the masks known, entered when they are what they
@@ -107,7 +148,7 @@ def fold_constants(path, code):
     s = rd.sub(sub, s)
     i = s.index('\n', s.rindex('#include')) + 1
     s = s[:i] + '#define SPU_K(a, b, c, d) ((u128){ ._u32 = { a, b, c, d } })\n' \
-        'static inline int spu_same128(u128 a, u128 b) { return a._u64[0] == b._u64[0] && a._u64[1] == b._u64[1]; }\n' + specialise(s[i:])
+        'static inline int spu_same128(u128 a, u128 b) { return a._u64[0] == b._u64[0] && a._u64[1] == b._u64[1]; }\n' + specialise(prune_calls(s[i:]))
     open(path, 'w').write(s)
     return sorted(used)
 # These jobs never enable SPU interrupts and are never compared with the plain lift.
