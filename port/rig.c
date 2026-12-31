@@ -36,7 +36,7 @@ extern int32_t cellSpursJobQueuePort2PushSync(void*,const void*,uint32_t,uint32_
 static int rig_frame(const char* path)
 {
   gzFile g = gzopen(path,"rb"); if(!g) return 1;
-  typedef struct { char k; uint32_t w[4]; uint8_t* d; } Ev; static Ev ev[4096]; int n=0; char k;
+  typedef struct { char k; uint32_t w[4]; uint8_t* d; } Ev; static Ev ev[16384]; int n=0; char k;
   typedef struct { uint32_t ea; uint8_t* d; } Pg; static Pg pg[65536]; int np=0;
   while (gzread(g,&k,1)==1) {
     if (k=='M') { uint32_t w[2]; gzread(g,w,8); pg[np].ea=w[0]; pg[np].d=malloc(w[1]); gzread(g,pg[np].d,w[1]); np++; continue; }

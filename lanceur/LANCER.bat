@@ -26,6 +26,7 @@ set "SPU_FLOAT_RZ=1"
 set "PS3RECOMP_REMAP_FLAT=1"
 set "RSX_ENCODE_THREAD=1"
 set "RSX_VCACHE=0"
+set "RSX_VFETCH_THREAD=1"
 rem Reglages du joueur : une ligne NOM=valeur, les lignes qui commencent par # sont ignorees.
 if exist "REGLAGES.txt" for /f "usebackq eol=# tokens=1,* delims==" %%A in ("REGLAGES.txt") do set "%%A=%%B"
 echo Si le jeu plante, d'autres reglages sont essayes tout seuls (4 essais au maximum).
