@@ -33,11 +33,21 @@ Résultat attendu : 33 fichiers `ppu_recomp_NNN.cpp`, 36 093 fonctions, environ 
 ## 3. Recompiler les jobs SPU
 
 ```bash
-SPU_RC_NO_REF=1 python3 port/lift_jobs.py EBOOT.elf ps3recomp-ce/tools port/jobs --regcache
+python3 port/lift_jobs.py EBOOT.elf ps3recomp-ce/tools port/jobs --regcache
 ```
 
 35 programmes bruts sont trouvés dans l'EBOOT (sans en-tête ELF). Le 36e, la vidéo CRI, a un en-tête
 et est pris automatiquement par CMake (`PORT_SPU_INPUTS`).
+
+Deux réglages du convertisseur SPU, mis à `1` par défaut par `lift_jobs.py` :
+
+| Variable | Effet |
+|---|---|
+| `SPU_RC_NO_REF=1` | ne garde que la version rapide de chaque fonction (un tiers de code en moins à compiler) |
+| `SPU_RC_NO_IRQ=1` | retire le test d'interruption SPU à chaque étiquette. Valable seulement parce que ces 35 jobs n'activent jamais les interruptions |
+
+Pour retrouver exactement la v16 (57–59 FPS), prendre le commit `5932794` : `SPU_RC_NO_REF=1`, sans
+`SPU_RC_NO_IRQ`. Cette seconde option n'arrive qu'avec la v17.
 
 ## 4. Compiler pour Windows
 
@@ -47,6 +57,7 @@ H="-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A000006 \
  -isystem $W/DirectX-Headers/include -isystem $W/outils/shim"
 cmake -S port -B win -G Ninja -DCMAKE_TOOLCHAIN_FILE=$W/outils/mingw.cmake \
   -DPS3RECOMP_DIR=$W/ps3recomp-ce -DRECOMP_DIR=$W/recompiled -DPORT_SPU_INPUTS=$W/EBOOT.elf \
+  -DPS3RECOMP_X86_LEVEL=x86-64-v3 \
   -DPS3RECOMP_PAD_SDL3=ON -DSDL3_DIR=$W/sdl3/lib/cmake/SDL3 \
   -DZLIB_LIBRARY_RELEASE=/usr/x86_64-w64-mingw32/lib/libz.a \
   -DCMAKE_EXE_LINKER_FLAGS=-static \
@@ -59,6 +70,9 @@ cmake --build win
 Compter 40 minutes pour le premier passage sur 2 cœurs. Ensuite, une modification du moteur prend
 moins d'une minute. **Ne changez pas les options C++ globales** : tout le code du jeu serait recompilé.
 
+`-DPS3RECOMP_X86_LEVEL=x86-64-v3` compile le runtime en AVX2 (`-march=x86-64-v3`). Les mesures à partir
+de la v16 l'utilisent. Il faut un processeur avec AVX2 et FMA, comme pour les jobs SPU (`-mavx2 -mfma`).
+
 `-enable-misched=false` contourne un plantage de clang 18.
 
 ## 5. Dossier du jeu
@@ -69,5 +83,8 @@ LANCER.bat
 input\EBOOT.elf
 Game\PS3_GAME\...      (contenu du disque)
 ```
+
+Le `.bat` règle aussi `PS3RECOMP_REMAP_FLAT=1`, `RSX_ENCODE_THREAD=1` et `SPU_FLOAT_RZ=1`, nécessaires pour
+retrouver les mêmes performances.
 
 Le `.bat` crée le reste (`hdd0`, `hdd1`, `logs`, `shaders`).

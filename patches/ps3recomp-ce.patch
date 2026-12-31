@@ -758,6 +758,114 @@ index 6b74ece..ba4ced2 100644
      /* NV40 pack/unpack helpers. Emitted only when a program uses a pack or
       * unpack opcode, so every other program's generated HLSL is unchanged. */
      if (uses_pack) out_puts(&p,
+diff --git a/libs/video/rsx_vertex_compact.c b/libs/video/rsx_vertex_compact.c
+index ff39e7c..ebea2f3 100644
+--- a/libs/video/rsx_vertex_compact.c
++++ b/libs/video/rsx_vertex_compact.c
+@@ -1008,9 +1008,15 @@ static inline const u8* rsx_fa_source(const rsx_vertex_fetch_plan* plan,
+  * the per-format loops read straight from it, without rsx_fa_source's per-vertex element and bounds
+  * work. Same values as the general loops. A port may clear g_rsx_vfetch_fast (live A/B). */
+ volatile int g_rsx_vfetch_fast = 1;
++#if defined(__AVX2__)
++#include <immintrin.h>
++#define RSX_FA_SIMD 1
++#else
++#define RSX_FA_SIMD 0
++#endif
+ #if defined(_MSC_VER)
+-static __declspec(thread) u32* s_fa_off;
+-static __declspec(thread) u32 s_fa_off_cap;
++static __thread u32* s_fa_off;
++static __thread u32 s_fa_off_cap;
+ #else
+ static __thread u32* s_fa_off;
+ static __thread u32 s_fa_off_cap;
+@@ -1042,7 +1048,7 @@ int rsx_vertex_fetch_all(
+         const u32 n = size < 4 ? size : 4;
+         if (g_rsx_vfetch_fast && fetch->stable_base && !plan->inline_data && count &&
+             rsx_vertex_freq_plain(fetch->desc.frequency, (plan->divider_mask >> attr) & 1u) &&
+-            type >= RSX_VTX_TYPE_SNORM16 && type <= RSX_VTX_TYPE_UINT8 && type != RSX_VTX_TYPE_CMP32) {
++            type >= RSX_VTX_TYPE_SNORM16 && type <= RSX_VTX_TYPE_UINT8 && (type != RSX_VTX_TYPE_CMP32 || RSX_FA_SIMD)) {
+             if (!off_ready || off_first != fetch->stable_first) {
+                 if (count > s_fa_off_cap) {
+                     u32 cap = s_fa_off_cap ? s_fa_off_cap : 4096u;
+@@ -1064,6 +1070,41 @@ int rsx_vertex_fetch_all(
+             const size_t fs = fetch->stride;
+             const u32* const off = s_fa_off;
+ #define RSX_FF_LOOP(...)                                                                   for (u32 i = 0; i < count; i++) {                                                  float* v = (float*)(col + (size_t)i * ostride);                                const u8* s = base + (size_t)off[i] * fs;                                      v[0] = v[1] = v[2] = 0.0f; v[3] = 1.0f;                                        __VA_ARGS__                                                                }
++#if RSX_FA_SIMD
++            /* The same values, a vector at a time. */
++            if (type == RSX_VTX_TYPE_CMP32) {
++                const __m128i up = _mm_setr_epi32(21, 10, 0, 0), dn = _mm_setr_epi32(21, 21, 22, 0);
++                const __m128 dv = _mm_setr_ps(1023.0f, 1023.0f, 511.0f, 1.0f);
++                for (u32 i = 0; i < count; i++) {
++                    const __m128i w = _mm_set1_epi32((int)rsx_fa_be32(base + (size_t)off[i] * fs));
++                    const __m128i q = _mm_insert_epi32(_mm_srav_epi32(_mm_sllv_epi32(w, up), dn), 1, 3);
++                    _mm_storeu_ps((float*)(col + (size_t)i * ostride), _mm_div_ps(_mm_cvtepi32_ps(q), dv));
++                }
++                continue;
++            }
++            if (type == RSX_VTX_TYPE_FLOAT && n >= 2) {
++                const __m128i sh = n == 4 ? _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12)
++                                 : n == 3 ? _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, -1, -1, -1, -1)
++                                          : _mm_setr_epi8(3, 2, 1, 0, 7, 6, 5, 4, -1, -1, -1, -1, -1, -1, -1, -1);
++                const __m128i one = n == 4 ? _mm_setzero_si128() : _mm_setr_epi32(0, 0, 0, 0x3F800000);
++                for (u32 i = 0; i < count; i++) {
++                    const u8* p = base + (size_t)off[i] * fs;
++                    /* only the element's own bytes are read */
++                    const __m128i w = n == 4 ? _mm_loadu_si128((const __m128i*)p)
++                                    : n == 3 ? _mm_insert_epi32(_mm_loadl_epi64((const __m128i*)p), *(const int*)(p + 8), 2)
++                                             : _mm_loadl_epi64((const __m128i*)p);
++                    _mm_storeu_si128((__m128i*)(col + (size_t)i * ostride), _mm_or_si128(_mm_shuffle_epi8(w, sh), one));
++                }
++                continue;
++            }
++            if (type == RSX_VTX_TYPE_UNORM8 && n == 4) {
++                const __m128 k = _mm_set1_ps(255.0f);
++                for (u32 i = 0; i < count; i++)
++                    _mm_storeu_ps((float*)(col + (size_t)i * ostride), _mm_div_ps(_mm_cvtepi32_ps(
++                        _mm_cvtepu8_epi32(_mm_cvtsi32_si128(*(const int*)(base + (size_t)off[i] * fs)))), k));
++                continue;
++            }
++#endif
+             switch (type) {
+             case RSX_VTX_TYPE_FLOAT:
+                 if (n == 3) RSX_FF_LOOP(v[0] = rsx_fa_f32(rsx_fa_be32(s)); v[1] = rsx_fa_f32(rsx_fa_be32(s + 4));
+@@ -1333,6 +1374,34 @@ int rsx_vertex_remap_build(
+         remap->occurrence_capacity = count;
+     }
+ 
++    /* An indexed draw whose ids fill most of their range: the whole range is
++     * taken, in ascending order, instead of the ids met in first-use order.
++     * A vertex nobody names may be converted, but nothing is looked up or
++     * remembered per reference, and the fetch reads guest memory forwards.
++     * (Persona 5's Edge jobs write compact index lists for some 600 draws a
++     * frame.) RSX_REMAP_RANGE=0 turns it off. */
++    {
++        static int on = -1;
++        if (on < 0) { const char* e = getenv("RSX_REMAP_RANGE"); on = !(e && *e == '0'); }
++        const u32 b0 = refs[0].base_index;
++        u32 vmin = UINT_MAX, vmax = 0, other = 0;
++        if (on)
++            for (u32 i = 0; i < count; i++) {
++                const u32 v = refs[i].vertex_id;
++                other |= refs[i].base_index ^ b0;
++                vmin = v < vmin ? v : vmin;
++                vmax = v > vmax ? v : vmax;
++            }
++        const u64 span = (u64)vmax - vmin + 1ull;
++        if (on && !other && vmax >= vmin && span <= count / 2u) {
++            u32* const occ = remap->occurrence_to_unique;
++            for (u32 i = 0; i < count; i++) occ[i] = refs[i].vertex_id - vmin;
++            for (u32 i = 0; i < (u32)span; i++) { refs[i].vertex_id = vmin + i; refs[i].base_index = b0; }
++            *unique_count = (u32)span;
++            return 1;
++        }
++    }
++
+     if (rsx_vertex_remap_flat_on() && count >= 8) {
+         const u32 b0 = refs[0].base_index;
+         u32 vmin = refs[0].vertex_id, vmax = vmin;
 diff --git a/libs/video/rsx_vp_decompiler.c b/libs/video/rsx_vp_decompiler.c
 index 4bac0c1..e2a9135 100644
 --- a/libs/video/rsx_vp_decompiler.c

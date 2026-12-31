@@ -21,6 +21,8 @@ for va, off, fs in segs:
 eas = sorted(set(eas))
 os.makedirs(out, exist_ok=True)
 rows = []
+# These jobs never enable SPU interrupts and are never compared with the plain lift.
+os.environ.setdefault('SPU_RC_NO_REF', '1'); os.environ.setdefault('SPU_RC_NO_IRQ', '1')
 for i, (ea, off) in enumerate(eas):
     size = min((eas[i+1][0] - ea) if i+1 < len(eas) else 0x12000, 0x12000)
     code = d[off:off+size]

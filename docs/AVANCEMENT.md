@@ -19,6 +19,7 @@ Machine de test : Ryzen 5 5500, RX 7600, 16 Go, Windows 11.
 | v13 | 8 | plusieurs fils, mais bloqués par un ordre inutile |
 | v15 | 52–55 | ordre des jobs corrigé, sauvegarde inutile des registres supprimée |
 | v16 | 57–59 | runtime en AVX2, moins de réveils de fils, `PS3RECOMP_REMAP_FLAT=1`, `RSX_ENCODE_THREAD=1` |
+| v17 | pas encore mesurée sur PC | jobs sans test d'interruption, sommets lus par plage entière et en AVX2, un START à l'écran-titre |
 
 Les autres écrans tournent à 128 FPS.
 
