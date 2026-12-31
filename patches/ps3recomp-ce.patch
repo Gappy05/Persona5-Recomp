@@ -197,10 +197,18 @@ index 083ab62..e95d08a 100644
       * button mask (same encoding as PAD_SCRIPT), press it for a fixed number
       * of positive guest reports and empty the file on admission. A driver
 diff --git a/libs/spurs/cellSpursJq.c b/libs/spurs/cellSpursJq.c
-index bf97800..f60c98e 100644
+index bf97800..9a239bf 100644
 --- a/libs/spurs/cellSpursJq.c
 +++ b/libs/spurs/cellSpursJq.c
-@@ -247,13 +247,20 @@ s32 cellSpursJobQueuePort2Destroy(CellSpursJobQueuePort* port)
+@@ -7,6 +7,7 @@
+  * real SPU job binaries synchronously via spu_workload / spu_interp.
+  */
+ 
++#include "ps3emu/ps3_ftrace.h"
+ #include "cellSpursJq.h"
+ #include "ps3emu/endian.h"
+ #include "../../runtime/ppu/ppu_memory.h"   /* GUEST_PTR, vm_read*, vm_write* */
+@@ -247,13 +248,20 @@ s32 cellSpursJobQueuePort2Destroy(CellSpursJobQueuePort* port)
      return CELL_OK;
  }
  
@@ -222,7 +230,7 @@ index bf97800..f60c98e 100644
  }
  
  s32 cellSpursJobQueueSendSignal(CellSpursJobQueue* jq, CellSpursJobId id)
-@@ -359,9 +366,11 @@ s32 cellSpursJobQueueSemaphoreTryAcquire(CellSpursJobQueue* jq)
+@@ -359,9 +367,11 @@ s32 cellSpursJobQueueSemaphoreTryAcquire(CellSpursJobQueue* jq)
  /* Where spurs_job.c points a job's link register: the job is finished. */
  #define JQ_JOB_RETURN_LS   0x3FF00u
  
@@ -235,7 +243,7 @@ index bf97800..f60c98e 100644
  }
  
  static int jq_trace(void)
-@@ -382,26 +391,85 @@ static s32 jq_slot_of_port(u32 port_ea, JqState** out)
+@@ -382,26 +392,85 @@ static s32 jq_slot_of_port(u32 port_ea, JqState** out)
      return CELL_OK;
  }
  
@@ -328,7 +336,7 @@ index bf97800..f60c98e 100644
      if (jq_trace() || n <= 4 || (n % 1000) == 0)
          fprintf(stderr, "[cellSpursJq] %s #%llu job=0x%08X bin=0x%08X+%u desc=%u %s (%llu interpreted)\n",
                  who, n, job_ea, ea_bin, size_bin, size_desc,
-@@ -412,6 +480,272 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
+@@ -412,6 +481,276 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
      return CELL_OK;
  }
  
@@ -414,7 +422,11 @@ index bf97800..f60c98e 100644
 +static void jql_run(JqlJob* j)
 +{
 +    JQL_UNLOCK();
-+    jq_exec_job(j->q, j->ea, j->size, j->who);
++    if (PS3_FT_ON()) {   /* PS3_FTRACE: a job on its lane (who = 128 + lane, a = the job, b = its program) */
++        const uint32_t bin = vm_read32(j->ea + 4) & ~0xFu, lane = g_spurs_job_spu_num; const uint64_t t0 = ps3_ft_now();
++        jq_exec_job(j->q, j->ea, j->size, j->who);
++        ps3_ft_span(PS3_FT_SPU_BUSY, 128u + lane, j->ea, bin, t0, ps3_ft_now());
++    } else jq_exec_job(j->q, j->ea, j->size, j->who);
 +    JQL_LOCK();
 +    j->busy = 0; s_jql_finished++;
 +    while (s_jql_old != s_jql_push && !s_jql[s_jql_old % JQL_RING].busy) s_jql_old++;
@@ -601,7 +613,7 @@ index bf97800..f60c98e 100644
  static s32 jq_create(u32 jq_ea, u32 attr_ea, const char* name)
  {
      if (!jq_ea) return (s32)0x80410A11u;
-@@ -462,20 +796,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
+@@ -462,20 +801,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
  s32 _cellSpursJobQueuePort2PushJobBody(u32 port, u32 job, u32 sizeJobDesc,
                                         u32 tag, u32 isSync)
  {
@@ -840,7 +852,7 @@ index 5fc16a6..c81c499 100644
      /* A ring-full recycle is waiting on this: let it look now. */
      if (s_recycle_in_progress) gcm_drained_wake();
 diff --git a/libs/video/rsx_d3d12_engine.c b/libs/video/rsx_d3d12_engine.c
-index 0910d7e..ddc121f 100644
+index 0910d7e..8ce5d5d 100644
 --- a/libs/video/rsx_d3d12_engine.c
 +++ b/libs/video/rsx_d3d12_engine.c
 @@ -50,6 +50,7 @@
@@ -891,7 +903,18 @@ index 0910d7e..ddc121f 100644
  static void eng_draw_buffer(void* user, rsx_topology topology, u32 buffer, u32 vb_off,
                              u32 vertex_count, u32 stride, u32 ib_off, u32 index_count)
  {
-@@ -6486,6 +6513,7 @@ static void eng_submit_done(void)
+@@ -5672,7 +5699,9 @@ static u64 eng_submit_list(u64 batch_fence)
+         s_ts_slot[s_slot].tr = 0;
+         EngTrSub* ts = tr_on() && s_tr_cur ? &s_trs[s_tr_cur - 1] : NULL;
+         if (ts) { s_ts_slot[s_slot].tr = s_tr_cur; ts->exec = tr_now(); ts->recs = s_enc.at; ts->queries = s_q_used; ts->draws = (u32)(s_gt_draws - s_tr_d0); ts->wait = s_submit_kind; ts->rec = s_tr_first; s_tr_first = 0; }
+-        CALL(s_queue, ExecuteCommandLists, copies ? 2u : 1u, copies ? lists : lists + 1);
++        /* RSX_NULL_GPU=1: what the CPU threads cost, without the GPU's work (tools/rsx_replay --bench) */
++        static int null_gpu = -1; if (null_gpu < 0) { const char* e = getenv("RSX_NULL_GPU"); null_gpu = e && *e == '1'; }
++        if (!null_gpu) CALL(s_queue, ExecuteCommandLists, copies ? 2u : 1u, copies ? lists : lists + 1);
+         if (ts) ts->done = tr_now();
+     }
+     u64 f = batch_fence;
+@@ -6486,6 +6515,7 @@ static void eng_submit_done(void)
  
  static void eng_submit(u32 present_surface, int wait)
  {
@@ -899,7 +922,7 @@ index 0910d7e..ddc121f 100644
      if (!s_walker_tid) s_walker_tid = GetCurrentThreadId();
      if (!s_ready) {
          eng_enc_drain();
-@@ -7012,6 +7040,7 @@ static const rsx_draw_backend s_engine_backend = {
+@@ -7012,6 +7042,7 @@ static const rsx_draw_backend s_engine_backend = {
      .set_stencil_ref      = eng_set_stencil_ref,
      .set_depth_bias       = eng_set_depth_bias,
      .draw                 = eng_draw,

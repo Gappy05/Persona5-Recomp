@@ -41,7 +41,11 @@ Les captures contiennent des données du jeu : ne pas les publier.
 - **F6 / F7** : un fil de jobs en moins / en plus (`SPURS_JQ_LANES_MAX=9` pour dépasser le nombre de départ)
 - **F8** : cache de sommets coupé / remis
 - `P5_AUTOLOAD=1` : charge la première sauvegarde et passe les cinématiques tout seul
-- **F9** : fil de conversion des sommets coupé / remis (`RSX_VFETCH_THREAD`)
+- **F9** : nombre de fils de conversion des sommets, de 0 à 3 (`RSX_VFETCH_THREAD`)
 - **F5** : capture des jobs d'une image (`SPURS_JQ_FRAMEDUMP=<fichier>`), à rejouer avec `P5_RIG` et `RIG_FRAME`
 - `SPURS_JOB_CONSTCHECK=1` : vérifie après chaque job que les masques que `lift_jobs.py` a figés n'ont pas changé
+- **F11** : enregistre une seconde de chronologie avec `PS3_FTRACE=1000000:1:<fichier>` (chaque job y figure)
 - `PS3_FTRACE=88:1:<fichier>` puis `tools/ftrace_report.py` du toolkit : qui attend qui, image par image
+- `RSX_CAPTURE_FRAMES=3` avec F5 : capture de trois images RSX, à rejouer avec `rsx_replay --bench 80 --fifo`
+  et `RSX_NULL_GPU=1` pour mesurer le fil RSX sans la carte graphique
+- `RSX_TEX_WATCH_CHECK=1` : relit les textures dites inchangées et signale une écriture manquée
