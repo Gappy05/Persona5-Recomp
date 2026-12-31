@@ -18,4 +18,6 @@ __attribute__((constructor)) static void init(void)
     const int pr = SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
     fprintf(stderr, "[p5] power throttling %s, priority %s\n", ok ? "off" : "unchanged", pr ? "above normal" : "unchanged");
 }
+/* The job units are compiled for round toward zero (SPU_NATIVE_RZ, CMakeLists.txt). */
+__attribute__((constructor)) static void float_mode(void) { _putenv_s("SPU_FLOAT_RZ", "1"); }
 #endif

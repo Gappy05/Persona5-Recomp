@@ -207,7 +207,7 @@ add_executable(${PROJECT_NAME}
 if(SPU_SOURCES)
     set_source_files_properties(${SPU_SOURCES} PROPERTIES
         INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/runtime/spu"
-        COMPILE_DEFINITIONS "SPU_USE_DISPATCH_MT;SPU_LS_PROBES=0;SPU_NATIVE_FLOAT;SPU_X86_INTEGER_LANES=1")
+        COMPILE_DEFINITIONS "SPU_USE_DISPATCH_MT;SPU_LS_PROBES=0;SPU_NATIVE_FLOAT;SPU_NATIVE_RZ=1;SPU_X86_INTEGER_LANES=1")
     if(NOT MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         set_source_files_properties(${SPU_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2;-mavx2;-mfma")
     endif()
@@ -312,11 +312,11 @@ if(MSVC)
 else()
     set_source_files_properties(${RECOMP_SOURCES} PROPERTIES
         COMPILE_OPTIONS "-w;-ffp-contract=off")
-    # The renderer, the animation and the scene code: 85% of the time the PPU threads
-    # take in town is in these units, so they alone get full optimisation and AVX2 / FMA
-    # (a guest fmadd is a library call without it). About ten minutes more to build.
+    # Full optimisation and AVX2 / FMA (a guest fmadd is a library call without it). The
+    # renderer, the animation and the scene code, 85% of what the PPU threads do in town,
+    # are in 026;027;030: those three alone build half an hour faster.
     # P5_PPU_HOT= (empty) builds them as the others.
-    set(P5_PPU_HOT "026;027;030" CACHE STRING "Lifted PPU units compiled at -O2 for x86-64-v3")
+    set(P5_PPU_HOT "000;001;002;003;004;005;006;007;008;009;010;011;012;013;014;015;016;017;018;019;020;021;022;023;024;025;026;027;028;029;030;031;032" CACHE STRING "Lifted PPU units compiled at -O2 for x86-64-v3")
     foreach(u ${P5_PPU_HOT})
         foreach(f ${RECOMP_SOURCES})
             if(f MATCHES "ppu_recomp_${u}\\.cpp$")
