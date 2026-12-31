@@ -52,7 +52,9 @@ unsigned p5_autoboot_buttons(void)
     if (p < 0) return 0;
     if (p < 0.15) return 0x0040;                 /* DOWN: "No" */
     if (p >= 0.6 && p < 0.8) return 0x4000;      /* CROSS */
-    if (p >= 2.6 && p < 2.8) return 0x4000;      /* CROSS: "Next" */
-    if (p >= 4.0) { const double q = p - 4.0 - 0.6 * (int)((p - 4.0) / 0.6); if (q < 0.15) return 0x0008; }   /* START */
+    if (p >= 2.6) {                              /* CROSS for "Next", START for the logos and the movie: the */
+        const double q = p - 2.6;                /* game's animations follow its frame rate, so keep trying both */
+        if (q - 0.6 * (int)(q / 0.6) < 0.15) return (int)(q / 0.6) & 1 ? 0x0008 : 0x4000;
+    }
     return 0;
 }

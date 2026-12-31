@@ -44,6 +44,8 @@ Pour jouer, ouvrez `travail\jeu\LANCER.bat`. Au premier lancement, le jeu instal
 
 L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : attendez-vous à des bugs, et gardez plusieurs sauvegardes.
 
+Le jeu est bloqué à 30 FPS, comme sur PS3 : sa vitesse dépend du nombre d'images. Le tableau donne les FPS sans ce blocage, pour voir la marge.
+
 | Scène | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
 |---|---|---|
 | Menu principal | 85 à 92 FPS | 94 à 110 FPS |
@@ -75,6 +77,7 @@ Ajoutez ces lignes dans `LANCER.bat`, sous `set "PS3_VERBOSE=0"` :
 |---|---|
 | `set "RSX_DISPLAY=borderless"` | plein écran sans bordure |
 | `set "RSX_SCALE=2"` | double la résolution du rendu |
+| `set "P5_FPS=60"` | expérimental : 60 FPS, mais certaines animations vont deux fois trop vite |
 | `set "P5_AUTOBOOT=0"` | garde les logos et l'intro au démarrage |
 | `set "P5_OVERLAY=0"` | cache les FPS au démarrage |
 
