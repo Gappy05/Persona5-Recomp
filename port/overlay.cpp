@@ -1,0 +1,104 @@
+/* On-screen FPS + pipeline loading, F3 to toggle, P5_OVERLAY=0 to start hidden.
+ * Text is drawn as solid rectangles with ClearRenderTargetView: no shader, no
+ * pipeline, no state of its own. */
+#ifdef _WIN32
+#include <windows.h>
+#include <d3d12.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "rsx_draw_engine.h"
+extern "C" {
+extern volatile unsigned g_rsx_pipe_asked, g_rsx_pipe_built;
+extern volatile unsigned long long g_rsx_pipe_last_id[8];
+extern volatile float g_rsx_pipe_last_ms[8];
+extern unsigned long long g_jq_jobs, g_jq_ns;
+}
+#include "rsx_hud.h"
+
+static D3D12_RECT s_r[8192];
+static int text(int n, int x, int y, int k, const char* s, int w, int h)
+{
+    for (; *s; s++, x += 6 * k) {
+        int c = (unsigned char)*s; if (c < 32 || c > 126) c = '?';
+        for (int r = 0; r < 7; r++) {
+            unsigned b = rsx_hud_font5x7[c - 32][r];
+            for (int i = 0; i < 5;) {
+                if (!(b & (16u >> i))) { i++; continue; }
+                int e = i; while (e < 5 && (b & (16u >> e))) e++;
+                D3D12_RECT q = { x + i * k, y + r * k, x + e * k, y + (r + 1) * k };
+                if (q.right <= w && q.bottom <= h && n < (int)(sizeof s_r / sizeof s_r[0])) s_r[n++] = q;
+                i = e;
+            }
+        }
+    }
+    return n;
+}
+
+static void draw(const rsx_overlay_frame* f, void*)
+{
+    static int on = -1, was = 0;
+    if (on < 0) { const char* e = getenv("P5_OVERLAY"); on = !(e && *e == '0'); }
+    const int key = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
+    if (key && !was) on = !on;
+    was = key;
+
+    static LARGE_INTEGER hz, t0, last; static unsigned frames; static float fps, worst, ms, jms, jn;
+    static unsigned long long j0, n0;
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    if (!hz.QuadPart) { QueryPerformanceFrequency(&hz); t0 = last = now; }
+    const float dt = (float)(now.QuadPart - last.QuadPart) * 1000.f / hz.QuadPart; last = now;
+    static float w_acc; if (dt > w_acc) w_acc = dt;
+    frames++;
+    const float el = (float)(now.QuadPart - t0.QuadPart) / hz.QuadPart;
+    if (el >= 0.5f) {
+        fps = frames / el; ms = el * 1000.f / frames; worst = w_acc; w_acc = 0;
+        jms = (float)(g_jq_ns - j0) / 1e6f / frames; jn = (float)(g_jq_jobs - n0) / frames; j0 = g_jq_ns; n0 = g_jq_jobs;
+        frames = 0; t0 = now;
+    }
+    /* the pipeline part stays up for 4 s after the last build */
+    static unsigned seen; static LARGE_INTEGER tp;
+    const unsigned built = g_rsx_pipe_built, asked = g_rsx_pipe_asked;
+    if (built != seen || asked != built) { seen = built; tp = now; }
+    const int pipes = tp.QuadPart && (now.QuadPart - tp.QuadPart) < 4 * hz.QuadPart;
+    if (!on || f->api != RSX_OVERLAY_D3D12) return;
+
+    ID3D12GraphicsCommandList* l = (ID3D12GraphicsCommandList*)f->list;
+    D3D12_CPU_DESCRIPTOR_HANDLE rt; rt.ptr = (SIZE_T)f->target;
+    const int w = (int)f->width, h = (int)f->height, k = h >= 1000 ? 3 : 2, lh = 9 * k, m = 6 * k;
+    const float bg[4] = { 0.03f, 0.03f, 0.03f, 1 }, white[4] = { 1, 1, 1, 1 }, red[4] = { 0.9f, 0.05f, 0.05f, 1 };
+    const float good[4] = { 0.3f, 1, 0.4f, 1 }, mid[4] = { 1, 0.8f, 0.2f, 1 }, bad[4] = { 1, 0.3f, 0.3f, 1 };
+    char t[96];
+    const int rows = 2 + (pipes ? 5 : 0);
+    D3D12_RECT box = { m, m, m + 34 * 6 * k, m + rows * lh + m };
+    if (box.right > w) box.right = w;
+    if (box.bottom > h) box.bottom = h;
+    l->ClearRenderTargetView(rt, bg, 1, &box);
+    D3D12_RECT bar = { m, m, m + k, box.bottom };
+    l->ClearRenderTargetView(rt, red, 1, &bar);
+    const int x = m + 3 * k; int y = m + 3 * k, n;
+    snprintf(t, sizeof t, "FPS %.0f", fps);
+    n = text(0, x, y, k, t, w, h);
+    l->ClearRenderTargetView(rt, fps >= 29 ? good : fps >= 20 ? mid : bad, n, s_r);
+    snprintf(t, sizeof t, "%.1f ms  max %.0f", ms, worst);
+    n = text(0, x + 9 * 6 * k, y, k, t, w, h); y += lh;
+    snprintf(t, sizeof t, "SPU %.0f jobs %.1f ms", jn, jms);
+    n = text(n, x, y, k, t, w, h); y += lh;
+    l->ClearRenderTargetView(rt, white, n, s_r);
+    if (pipes) {
+        const unsigned left = asked > built ? asked - built : 0;
+        snprintf(t, sizeof t, left ? "PIPELINES %u/%u (%u en cours)" : "PIPELINES %u/%u OK", built, asked, left);
+        n = text(0, x, y, k, t, w, h); y += lh;
+        l->ClearRenderTargetView(rt, left ? mid : good, n, s_r);
+        n = 0;
+        for (unsigned i = 0; i < 4 && i < built; i++) {
+            const unsigned q = (built - 1 - i) & 7u;
+            snprintf(t, sizeof t, " %016llx %4.0f ms", (unsigned long long)g_rsx_pipe_last_id[q], g_rsx_pipe_last_ms[q]);
+            n = text(n, x, y, k, t, w, h); y += lh;
+        }
+        if (n) l->ClearRenderTargetView(rt, white, n, s_r);
+    }
+}
+struct p5_overlay_init { p5_overlay_init() { rsx_overlay_set(draw, 0); } };
+static p5_overlay_init s_init;
+#endif

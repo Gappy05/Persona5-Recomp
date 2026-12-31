@@ -1,0 +1,28 @@
+# Rien qui vienne du jeu
+*.iso
+*.BIN
+*.elf
+*.ELF
+*.self
+*.cpk
+*.pkg
+*.SFO
+*.rsxcap
+*.bin
+Game/
+input/
+hdd0/
+hdd1/
+gamedata/
+logs/
+# Code généré à partir de l'EBOOT
+port/recompiled/
+port/jobs/
+recompiled/
+out/
+# Compilation
+build*/
+win/
+*.exe
+*.o
+*.obj
