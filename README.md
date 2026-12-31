@@ -6,6 +6,8 @@
 
 <p align="center"><b>Persona 5 (PS3) en jeu Windows natif, sans émulateur.</b></p>
 
+<p align="center"><b>Français</b> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <a href="#installation">Installation</a> ·
   <a href="#où-en-est-le-jeu">Où en est le jeu</a> ·
@@ -50,7 +52,7 @@ Le jeu est bloqué à 30 FPS, comme sur PS3 : sa vitesse dépend du nombre d'ima
 |---|---|---|
 | Menu principal | 85 à 92 FPS | 94 à 110 FPS |
 | Palais du début | 90 FPS | pas testé |
-| Tokyo (Yongen-Jaya) | 57 à 80 FPS | pas testé |
+| Tokyo (Yongen-Jaya) | 57 à 80 FPS | 84 à 107 FPS |
 
 La suite est dans [Avancement](docs/AVANCEMENT.md).
 
