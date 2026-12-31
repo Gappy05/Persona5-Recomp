@@ -97,7 +97,7 @@ index 083ab62..400b767 100644
       * button mask (same encoding as PAD_SCRIPT), press it for a fixed number
       * of positive guest reports and empty the file on admission. A driver
 diff --git a/libs/spurs/cellSpursJq.c b/libs/spurs/cellSpursJq.c
-index bf97800..bc5f69c 100644
+index bf97800..8799210 100644
 --- a/libs/spurs/cellSpursJq.c
 +++ b/libs/spurs/cellSpursJq.c
 @@ -247,13 +247,20 @@ s32 cellSpursJobQueuePort2Destroy(CellSpursJobQueuePort* port)
@@ -228,7 +228,7 @@ index bf97800..bc5f69c 100644
      if (jq_trace() || n <= 4 || (n % 1000) == 0)
          fprintf(stderr, "[cellSpursJq] %s #%llu job=0x%08X bin=0x%08X+%u desc=%u %s (%llu interpreted)\n",
                  who, n, job_ea, ea_bin, size_bin, size_desc,
-@@ -412,6 +480,249 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
+@@ -412,6 +480,253 @@ static s32 jq_run_job(u32 port_ea, u32 job_ea, u32 size_desc, const char* who)
      return CELL_OK;
  }
  
@@ -260,6 +260,7 @@ index bf97800..bc5f69c 100644
 +#define JQL_LOCK()      AcquireSRWLockExclusive(&s_jql_mu)
 +#define JQL_UNLOCK()    ReleaseSRWLockExclusive(&s_jql_mu)
 +#define JQL_WAIT(cv)    SleepConditionVariableSRW(&(cv), &s_jql_mu, INFINITE, 0)
++#define JQL_NAP(cv)     SleepConditionVariableSRW(&(cv), &s_jql_mu, 1, 0)
 +#define JQL_WAKE(cv)    WakeConditionVariable(&(cv))
 +#define JQL_WAKEALL(cv) WakeAllConditionVariable(&(cv))
 +#else
@@ -270,6 +271,7 @@ index bf97800..bc5f69c 100644
 +#define JQL_LOCK()      pthread_mutex_lock(&s_jql_mu)
 +#define JQL_UNLOCK()    pthread_mutex_unlock(&s_jql_mu)
 +#define JQL_WAIT(cv)    pthread_cond_wait(&(cv), &s_jql_mu)
++#define JQL_NAP(cv)     pthread_cond_wait(&(cv), &s_jql_mu)
 +#define JQL_WAKE(cv)    pthread_cond_signal(&(cv))
 +#define JQL_WAKEALL(cv) pthread_cond_broadcast(&(cv))
 +#endif
@@ -320,14 +322,14 @@ index bf97800..bc5f69c 100644
 +        /* jobs come in bursts: look again for a moment before sleeping */
 +        JQL_UNLOCK();
 +        int seen = 0;
-+        for (int i = 0; i < 2000 && !seen; i++) {
++        for (int i = 0; i < 6000 && !seen; i++) {
 +            __builtin_ia32_pause();
 +            seen = s_jql_free > 0;
 +        }
 +        JQL_LOCK();
 +        if ((j = jql_take()) != NULL) { jql_run(j); continue; }
 +        /* What is left waits for a running job: whoever finishes that one goes on with it. */
-+        s_jql_sleepers++; JQL_WAIT(s_jql_work); s_jql_sleepers--;
++        s_jql_sleepers++; if (s_jql_free) JQL_NAP(s_jql_work); else JQL_WAIT(s_jql_work); s_jql_sleepers--;
 +    }
 +    return 0;
 +}
@@ -470,7 +472,9 @@ index bf97800..bc5f69c 100644
 +    j->taken = 0; j->busy = 1; s_jql_free++;
 +    __atomic_thread_fence(__ATOMIC_RELEASE);
 +    s_jql_push++;
-+    if (s_jql_sleepers) JQL_WAKE(s_jql_work);
++    /* A wake is a system call, and a frame pushes hundreds of jobs: one more
++     * lane is woken only when several jobs wait, or for the first one. */
++    if (s_jql_sleepers && (s_jql_free >= 4 || s_jql_sleepers == s_jql_lanes)) JQL_WAKE(s_jql_work);
 +    JQL_UNLOCK();
 +    return CELL_OK;
 +}
@@ -478,7 +482,7 @@ index bf97800..bc5f69c 100644
  static s32 jq_create(u32 jq_ea, u32 attr_ea, const char* name)
  {
      if (!jq_ea) return (s32)0x80410A11u;
-@@ -462,20 +773,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
+@@ -462,20 +777,23 @@ s32 cellSpursJoinJobQueue(u32 jq, u32 exitCode)
  s32 _cellSpursJobQueuePort2PushJobBody(u32 port, u32 job, u32 sizeJobDesc,
                                         u32 tag, u32 isSync)
  {
@@ -504,7 +508,7 @@ index bf97800..bc5f69c 100644
 -    return jq_slot_of_port(port, &q);   /* every pushed job already ran */
 +    s32 rc = jq_slot_of_port(port, &q);
 +    if (s_jqd && rc == CELL_OK && q == &s_queues[0]) jqd_put('S', NULL, 0, NULL, 0);
-+    if (rc == CELL_OK && q == &s_queues[0] && s_jql_lanes > 0) { JQL_LOCK(); jql_drain(); JQL_UNLOCK(); }
++    if (rc == CELL_OK && q == &s_queues[0] && s_jql_lanes > 0) { JQL_LOCK(); if (s_jql_sleepers && s_jql_free > 1) JQL_WAKEALL(s_jql_work); jql_drain(); JQL_UNLOCK(); }
 +    return rc;
  }
 diff --git a/libs/video/rsx_d3d12_engine.c b/libs/video/rsx_d3d12_engine.c
@@ -754,21 +758,6 @@ index 6b74ece..ba4ced2 100644
      /* NV40 pack/unpack helpers. Emitted only when a program uses a pack or
       * unpack opcode, so every other program's generated HLSL is unchanged. */
      if (uses_pack) out_puts(&p,
-diff --git a/libs/video/rsx_vertex_compact.c b/libs/video/rsx_vertex_compact.c
-index ff39e7c..b23c1f0 100644
---- a/libs/video/rsx_vertex_compact.c
-+++ b/libs/video/rsx_vertex_compact.c
-@@ -1009,8 +1009,8 @@ static inline const u8* rsx_fa_source(const rsx_vertex_fetch_plan* plan,
-  * work. Same values as the general loops. A port may clear g_rsx_vfetch_fast (live A/B). */
- volatile int g_rsx_vfetch_fast = 1;
- #if defined(_MSC_VER)
--static __declspec(thread) u32* s_fa_off;
--static __declspec(thread) u32 s_fa_off_cap;
-+static __thread u32* s_fa_off;
-+static __thread u32 s_fa_off_cap;
- #else
- static __thread u32* s_fa_off;
- static __thread u32 s_fa_off_cap;
 diff --git a/libs/video/rsx_vp_decompiler.c b/libs/video/rsx_vp_decompiler.c
 index 4bac0c1..e2a9135 100644
 --- a/libs/video/rsx_vp_decompiler.c
@@ -1028,7 +1017,7 @@ index c37e47c..359004a 100644
                  t_timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                                   TIMER_ALL_ACCESS);
 diff --git a/tools/spu_regcache.py b/tools/spu_regcache.py
-index ff84ee8..b502670 100644
+index ff84ee8..edff5c5 100644
 --- a/tools/spu_regcache.py
 +++ b/tools/spu_regcache.py
 @@ -37,6 +37,7 @@ whichever version it was running. Mode 2 compares only entries whose whole chain
@@ -1070,7 +1059,7 @@ index ff84ee8..b502670 100644
              for m in _GPR.finditer(ln):
                  used.add(int(m.group(1)))
              m = re.match(r"ctx->gpr\[(\d+)\]\s*=", ln)
-@@ -127,14 +143,18 @@ def transform(body_lines, names):
+@@ -127,14 +143,20 @@ def transform(body_lines, names):
              mode = "L"
              out.append(ln)
              continue
@@ -1084,6 +1073,8 @@ index ff84ee8..b502670 100644
              continue
          ln_c = _rename(ln, names, "_rc")
          sp = _split_if(ln_c)
++        if sp and sp[0] == _IRQ_POLL and _no_fallthrough(sp[1]) and os.environ.get("SPU_RC_NO_IRQ") == "1":
++            continue   # an image that never enables interrupts: no poll, and no register kept alive for it
 +        if (sp and sp[0] == _IRQ_POLL and mode == "L" and sp[1].startswith("{") and sp[1].endswith("}")
 +                and _no_fallthrough(sp[1])):
 +            out.append(f"if (__builtin_expect({sp[0]}, 0)) {{ {flush} {sp[1][1:-1].strip()} }}")
@@ -1091,7 +1082,7 @@ index ff84ee8..b502670 100644
          if sp and _is_pure("if (" + sp[0] + ") ;") and sp[1].startswith("{") and sp[1].endswith("}"):
              if mode == "L":
                  inner = sp[1][1:-1].strip()
-@@ -176,29 +196,35 @@ def emit_functions(lifter):
+@@ -176,29 +198,35 @@ def emit_functions(lifter):
              ok = pure[n]
              todo.extend(succ[n] - seen)
          safe[f.name] = ok

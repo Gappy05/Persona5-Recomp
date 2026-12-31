@@ -23,6 +23,8 @@ set "PS3_FSLOG=1"
 set "PS3_VERBOSE=0"
 set "PS3RECOMP_DXBC_CACHE=%~dp0shaders"
 set "SPU_FLOAT_RZ=1"
+set "PS3RECOMP_REMAP_FLAT=1"
+set "RSX_ENCODE_THREAD=1"
 echo Version 5. Si le jeu plante, d'autres reglages sont essayes tout seuls (4 essais au maximum).
 echo.
 call :essai 1 "reglages normaux"
