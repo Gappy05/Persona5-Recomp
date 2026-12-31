@@ -186,6 +186,7 @@ add_executable(${PROJECT_NAME}
     overlay.cpp
     autoboot.c
     prof.c
+    priority.c
     ${PS3RECOMP_SCAFFOLD}
     ${HLE_NID_TABLE}
     ${RECOMP_SOURCES}
@@ -311,6 +312,18 @@ if(MSVC)
 else()
     set_source_files_properties(${RECOMP_SOURCES} PROPERTIES
         COMPILE_OPTIONS "-w;-ffp-contract=off")
+    # The renderer, the animation and the scene code: 85% of the time the PPU threads
+    # take in town is in these units, so they alone get full optimisation and AVX2 / FMA
+    # (a guest fmadd is a library call without it). About ten minutes more to build.
+    # P5_PPU_HOT= (empty) builds them as the others.
+    set(P5_PPU_HOT "026;027;030" CACHE STRING "Lifted PPU units compiled at -O2 for x86-64-v3")
+    foreach(u ${P5_PPU_HOT})
+        foreach(f ${RECOMP_SOURCES})
+            if(f MATCHES "ppu_recomp_${u}\\.cpp$")
+                set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off;-O2;-march=x86-64-v3")
+            endif()
+        endforeach()
+    endforeach()
 endif()
 
 # ---------------------------------------------------------------------------

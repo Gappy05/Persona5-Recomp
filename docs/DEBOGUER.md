@@ -41,4 +41,7 @@ Les captures contiennent des données du jeu : ne pas les publier.
 - **F6 / F7** : un fil de jobs en moins / en plus (`SPURS_JQ_LANES_MAX=9` pour dépasser le nombre de départ)
 - **F8** : cache de sommets coupé / remis
 - `P5_AUTOLOAD=1` : charge la première sauvegarde et passe les cinématiques tout seul
-- **F5** (`SPURS_JQ_FRAMEDUMP`, `RSX_CAPTURE_TRIGGER`) fait encore planter le jeu en ville, à corriger
+- **F9** : fil de conversion des sommets coupé / remis (`RSX_VFETCH_THREAD`)
+- **F5** : capture des jobs d'une image (`SPURS_JQ_FRAMEDUMP=<fichier>`), à rejouer avec `P5_RIG` et `RIG_FRAME`
+- `SPURS_JOB_CONSTCHECK=1` : vérifie après chaque job que les masques que `lift_jobs.py` a figés n'ont pas changé
+- `PS3_FTRACE=88:1:<fichier>` puis `tools/ftrace_report.py` du toolkit : qui attend qui, image par image
