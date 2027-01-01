@@ -30,7 +30,7 @@ You need:
 - 40 GB of free space, on top of the ISO
 - a **decrypted** ISO of your disc
 
-1. Download `Persona5Recomp-...-Windows-x64.zip` from the [releases](https://github.com/Gappy05/Persona5-Recomp/releases).
+1. Download `Persona5Recomp-...-Windows-x64.zip` from the [releases](https://github.com/Recomp-Persona-5/Persona5-Recomp/releases).
 2. Unzip it into a folder with a short path, such as `D:\P5`.
 3. Open `Persona5Recomp-Launcher.exe`, click **Install** and choose your ISO.
 4. When it is done, click **Play**.
@@ -47,7 +47,7 @@ On first launch the game installs its data (4.7 GB): the screen can stay black f
 You also need [Git](https://git-scm.com/download/win).
 
 ```powershell
-git clone https://github.com/Gappy05/Persona5-Recomp
+git clone https://github.com/Recomp-Persona-5/Persona5-Recomp
 cd Persona5-Recomp
 powershell -ExecutionPolicy Bypass -File installer.ps1 -Iso "D:\Persona 5.iso"
 ```
@@ -109,7 +109,7 @@ Not supported yet, and not tested. The build is a Windows program: running it th
 
 - **The ISO is refused:** it is probably still encrypted. It has to be decrypted with your disc's key.
 - **The installer stops:** run it again, it resumes.
-- **The game crashes:** open an [issue](https://github.com/Gappy05/Persona5-Recomp/issues) with your graphics card, where it crashed and the files from `travail\jeu\logs`. English is fine. Do not send any game file.
+- **The game crashes:** open an [issue](https://github.com/Recomp-Persona-5/Persona5-Recomp/issues) with your graphics card, where it crashed and the files from `travail\jeu\logs`. English is fine. Do not send any game file.
 
 ## Credits and licence
 

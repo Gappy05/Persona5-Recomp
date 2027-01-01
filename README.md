@@ -29,7 +29,7 @@ Il vous faut :
 - 40 Go libres, en plus de l'ISO
 - l'ISO **déchiffrée** de votre disque
 
-1. Téléchargez `Persona5Recomp-...-Windows-x64.zip` dans les [versions](https://github.com/Gappy05/Persona5-Recomp/releases).
+1. Téléchargez `Persona5Recomp-...-Windows-x64.zip` dans les [versions](https://github.com/Recomp-Persona-5/Persona5-Recomp/releases).
 2. Décompressez-le dans un dossier au chemin court, par exemple `D:\P5`.
 3. Ouvrez `Persona5Recomp-Launcher.exe`, cliquez sur **Installer** et choisissez votre ISO.
 4. Une fois l'installation finie, cliquez sur **Jouer**.
@@ -46,7 +46,7 @@ Au premier lancement, le jeu installe ses données (4,7 Go) : l'écran peut rest
 Il faut aussi [Git](https://git-scm.com/download/win).
 
 ```powershell
-git clone https://github.com/Gappy05/Persona5-Recomp
+git clone https://github.com/Recomp-Persona-5/Persona5-Recomp
 cd Persona5-Recomp
 powershell -ExecutionPolicy Bypass -File installer.ps1 -Iso "D:\Persona 5.iso"
 ```
@@ -98,7 +98,7 @@ Elles sont dans `travail\jeu\hdd0\home\00000001\savedata`. Copiez ce dossier ava
 
 - **L'ISO est refusée :** elle est sans doute encore chiffrée. Il faut la déchiffrer avec la clé de votre disque.
 - **L'installation s'arrête :** relancez-la, elle reprend.
-- **Le jeu plante :** ouvrez une [issue](https://github.com/Gappy05/Persona5-Recomp/issues) avec votre carte graphique, l'endroit du plantage et les fichiers du dossier `travail\jeu\logs`. N'envoyez aucun fichier du jeu.
+- **Le jeu plante :** ouvrez une [issue](https://github.com/Recomp-Persona-5/Persona5-Recomp/issues) avec votre carte graphique, l'endroit du plantage et les fichiers du dossier `travail\jeu\logs`. N'envoyez aucun fichier du jeu.
 
 ## Participer
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "repo": "Gappy05/Persona5-Recomp",
+  "repo": "Recomp-Persona-5/Persona5-Recomp",
   "inputs": [
     {
       "id": "game",

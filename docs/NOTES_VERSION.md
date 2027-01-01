@@ -1,4 +1,4 @@
-Troisième bêta : **portraits des dialogues** au-dessus de 720p, le bruit noir a disparu (bêta 2) et les bords sombres sont corrigés (bêta 3). Si vous avez déjà une bêta, décompressez celle-ci par-dessus, puis relancez **Installer** avec le même ISO.
+Quatrième bêta : le projet a déménagé sur `Recomp-Persona-5/Persona5-Recomp`, et RecompLauncher reconnaît maintenant le fichier de la version. **Le jeu est le même que dans la bêta 3** : si vous l'avez déjà, rien à refaire. Depuis la bêta 1 ou 2, décompressez celle-ci par-dessus, puis relancez **Installer** avec le même ISO.
 
 **Votre propre disque européen (`BLES02247`) est nécessaire**, en ISO déchiffrée : aucun fichier du jeu n'est fourni, le jeu est compilé sur votre PC.
 
@@ -12,7 +12,7 @@ Troisième bêta : **portraits des dialogues** au-dessus de 720p, le bruit noir 
 
 ---
 
-Third beta: **dialogue portraits** above 720p, the black noise is gone (beta 2) and dark edges are fixed (beta 3). If you already have a beta, unzip this one over it and run **Install** again with the same ISO.
+Fourth beta: the project moved to `Recomp-Persona-5/Persona5-Recomp`, and RecompLauncher now accepts the release file. **The game is the same as in beta 3**: if you already have it, there is nothing to do. From beta 1 or 2, unzip this one over it and run **Install** again with the same ISO.
 
 **You need your own European disc (`BLES02247`)**, as a decrypted ISO: no game file is included, the game is compiled on your PC.
 
