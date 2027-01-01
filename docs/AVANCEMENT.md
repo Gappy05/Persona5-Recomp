@@ -54,7 +54,8 @@ ses données. Vue sur un SSD externe en USB, avant et après ce changement.
 
 ## En cours
 
-- Mode 60 images par seconde à vitesse normale (`P5_FPS=60`, v34) : démarre sous Wine, pas encore vérifié en jeu.
+- Mode 60 images par seconde à vitesse normale (`P5_FPS=60`, v34) : vérifié en ville et dans le premier palais
+  (RX 7600, rendu en 1440p) : 60 FPS, avec des baisses jusqu'à 35-50 les premières minutes.
   Si une image dépasse 16,7 ms, le jeu ralentit au lieu de sauter une image
 - Ne pas repartir de la branche `v32-a-tester` : la v33, sans doute issue d'elle, exécutait mal le premier job audio
   (`[mfc] REJECTED`), d'où un plantage au démarrage, à 30 comme à 60

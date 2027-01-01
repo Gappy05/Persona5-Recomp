@@ -6,6 +6,8 @@
 
 <p align="center"><b>Persona 5 (PS3) en jeu Windows natif, sans émulateur.</b></p>
 
+<p align="center"><b>Français</b> · <a href="README.en.md">English</a></p>
+
 <p align="center">
   <a href="#installation">Installation</a> ·
   <a href="#où-en-est-le-jeu">Où en est le jeu</a> ·
@@ -44,13 +46,13 @@ Pour jouer, ouvrez `travail\jeu\LANCER.bat`. Au premier lancement, le jeu instal
 
 L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : attendez-vous à des bugs, et gardez plusieurs sauvegardes.
 
-Le jeu est bloqué à 30 FPS, comme sur PS3 : sa vitesse dépend du nombre d'images. Le tableau donne les FPS sans ce blocage, pour voir la marge.
+Le jeu tourne à 60 FPS, à la vitesse de la PS3. Si votre PC ne tient pas 60 FPS, le jeu ralentit : mettez alors `P5_FPS=30` dans `REGLAGES.txt`. Le tableau donne les FPS sans limite, pour voir la marge.
 
 | Scène | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
 |---|---|---|
 | Menu principal | 85 à 92 FPS | 94 à 110 FPS |
 | Palais du début | 90 FPS | pas testé |
-| Tokyo (Yongen-Jaya) | 54 à 89 FPS | pas testé |
+| Tokyo (Yongen-Jaya) | 54 à 89 FPS | 84 à 107 FPS |
 
 La suite est dans [Avancement](docs/AVANCEMENT.md).
 
@@ -71,7 +73,7 @@ Le clavier marche aussi quand une manette est branchée. Les manettes Xbox sont 
 
 ## Réglages
 
-Ouvrez `REGLAGES.txt`, à côté de `LANCER.bat` : plein écran, résolution jusqu'à la 4K, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
+Ouvrez `REGLAGES.txt`, à côté de `LANCER.bat` : plein écran, résolution jusqu'à la 4K, 30 ou 60 FPS, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
 
 Les autres variables, pour les développeurs, sont dans [Déboguer](docs/DEBOGUER.md).
 
