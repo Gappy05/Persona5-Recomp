@@ -1,12 +1,16 @@
 /* Dialogue portraits above 720p.
  *
- * A portrait is two textures of the same size, one after the other in memory: a DXT5 picture, and a DXT1 one that
- * holds the texels the DXT5 gets wrong, with transparent black between them. The game draws the second over the
- * first. On the console each texel falls on one pixel, so the linear filter changes nothing. At a higher internal
- * resolution it mixes that black into every corrected texel: a black noise all over the faces.
+ * A portrait, and each of its moving parts, is two textures of the same size: a DXT5 picture, and a DXT1 one that
+ * holds the texels the DXT5 gets wrong, with transparent black between them. The game draws the second right after
+ * the first, over it. On the console each texel falls on one pixel, so the linear filter changes nothing. At a higher
+ * internal resolution it mixes that black into every corrected texel: a black noise all over the faces.
  *
  * So the two are merged before they reach the GPU: the engine asks here at each texture upload, the first becomes the
- * corrected picture and the second an empty one. Nothing changes in guest memory. P5_PORTRAITS=0 turns it off. */
+ * corrected picture and the second an empty one. Which goes with which is read from the order of the draws, and
+ * their colours have to agree: two unrelated textures of one size are often neighbours too. The game replaces them
+ * while the eyes and the mouth move, so every answer rests on what both hold at that moment; for the one frame where
+ * they are not merged yet, the second only has its colours carried on into its holes.
+ * Nothing changes in guest memory. P5_PORTRAITS=0 turns it off. */
 #ifdef _WIN32
 #include <windows.h>
 #include <stdint.h>
@@ -15,14 +19,13 @@
 #include <string.h>
 #include "rsx_draw_engine.h"
 
-enum { DXT1 = 0x86, DXT5 = 0x88, ARGB_LINEAR = 0xA5, SLOTS = 32, SEEN = 256 };
+enum { DXT1 = 0x86, DXT5 = 0x88, ARGB_LINEAR = 0xA5, SLOTS = 48, SEEN = 128 };
 
 struct Merged { uint8_t* px; size_t cap; uint64_t base, detail; };
 struct Seen {                    /* a DXT5 picture that was drawn */
     uint32_t loc, off, w, h;
-    const uint8_t* px;
-    const uint8_t* layer;        /* where its detail was found, when that is not right after it */
-    uint32_t moves;              /* how often that changed: two layers for one picture must not flip for ever */
+    uint32_t dloc, doff;         /* the DXT1 texture drawn over it */
+    uint32_t when;               /* ms, when that last changed; 0: none was drawn yet */
     uint64_t detail;             /* what it was merged with, 0 for nothing */
 };
 static Merged s_merged[SLOTS];
@@ -72,47 +75,66 @@ static uint8_t alpha_at(const uint8_t* b, uint32_t i)
     return k < 6 ? (uint8_t)(((6 - k) * b[0] + (k - 1) * b[1] + 2) / 5) : (uint8_t)(k == 6 ? 0 : 255);
 }
 
-/* Is `detail` the detail layer of `base`? Either it is nearly all holes, every block in the 3-colour mode; or it has
- * some holes and elsewhere repeats the colours of the picture: close to the texel it covers, and not close to the
- * texel of another place. `stats` gets the measures. */
+/* Is `detail` the detail layer of `base`? It has holes, and elsewhere repeats the colours of the picture: close to
+ * the texel it covers, and not close to the texel of another place. `stats` gets the measures. */
 struct Stats { uint32_t holes, covered, near_, far_, texels; };
 static bool is_detail(const uint8_t* base, const uint8_t* detail, uint32_t w, uint32_t h, Stats* stats)
 {
     const size_t blocks = (size_t)w * h / 16;
     size_t holes = 0;
-    bool three = true;
     for (size_t i = 0; i < blocks; i++) {
         const uint8_t* d = detail + i * 8;
-        if (le16(d) > le16(d + 2)) { three = false; continue; }
+        if (le16(d) > le16(d + 2)) continue;
         const uint32_t x = le32(d + 4);
         holes += (size_t)__builtin_popcount(x & (x >> 1) & 0x55555555u);
     }
     *stats = Stats{(uint32_t)holes, 0, 0, 0, (uint32_t)(blocks * 16)};
-    if (holes == blocks * 16) return false;
-    if (three && holes >= blocks * 8) return true;
-    if (holes < blocks * 16 / 200) return false;
+    if (holes == blocks * 16 || holes < blocks * 16 / 200) return false;
 
-    const size_t step = blocks / 2048 + 1, away = blocks / 3 + w / 8;
-    uint64_t near_ = 0, far_ = 0, n = 0;
+    const size_t step = blocks / 8192 + 1, away = blocks / 3 + w / 8;
+    uint64_t near_ = 0, far_ = 0, n = 0, clear = 0;
     for (size_t i = 0; i < blocks; i += step) {
         const uint8_t *d = detail + i * 8, *b = base + i * 16, *o = base + (i + away) % blocks * 16;
+        if (!(b[0] | b[1])) continue;        /* nothing drawn there; one texel the detail covers may well be transparent */
         const bool four = le16(d) > le16(d + 2);
         uint8_t dc[4][3], bc[4][3], oc[4][3];
         palette(d, four, dc); palette(b + 8, true, bc); palette(o + 8, true, oc);
         const uint32_t di = le32(d + 4), bi = le32(b + 12), oi = le32(o + 12);
         for (uint32_t k = 0; k < 16; k++) {
             const uint32_t dk = di >> (2 * k) & 3;
-            if ((!four && dk == 3) || !alpha_at(b, k)) continue;
+            if (!four && dk == 3) continue;
             n++;
+            clear += !alpha_at(b, k);
             for (int c = 0; c < 3; c++) {
                 near_ += (uint64_t)abs(dc[dk][c] - bc[bi >> (2 * k) & 3][c]);
                 far_ += (uint64_t)abs(dc[dk][c] - oc[oi >> (2 * k) & 3][c]);
             }
         }
     }
-    if (n < 64) return false;
+    if (n < 16) return false;
     stats->covered = (uint32_t)n; stats->near_ = (uint32_t)(near_ / (n * 3)); stats->far_ = (uint32_t)(far_ / (n * 3));
-    return near_ <= n * 3 * 36 && far_ * 2 >= near_ * 3;
+    if (clear * 10 >= n * 9 && near_ <= n * 3 * 60) return true;      /* the picture leaves those texels to it */
+    return near_ <= n * 3 * 36 && (far_ * 2 >= near_ * 3 || near_ <= n * 3 * 10);
+}
+
+/* The colour of a transparent texel is black: between two texels the filter would mix it in and draw a dark edge.
+ * Next to the picture it takes its neighbours' colour instead, and stays transparent. */
+static void carry_on(uint32_t w, uint32_t h, uint8_t* out)
+{
+    for (int y = 0; y < (int)h; y++)
+        for (int x = 0; x < (int)w; x++) {
+            uint8_t* o = out + (y * (int)w + x) * 4;
+            if (o[0]) continue;
+            uint32_t n = 0, sum[3] = {0, 0, 0};
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= (int)w || ny >= (int)h) continue;
+                    const uint8_t* q = out + (ny * (int)w + nx) * 4;
+                    if (q[0]) { n++; for (int k = 0; k < 3; k++) sum[k] += q[1 + k]; }
+                }
+            if (n) for (int k = 0; k < 3; k++) o[1 + k] = (uint8_t)(sum[k] / n);
+        }
 }
 
 static void merge(const uint8_t* base, const uint8_t* detail, uint32_t w, uint32_t h, uint8_t* out)
@@ -132,38 +154,40 @@ static void merge(const uint8_t* base, const uint8_t* detail, uint32_t w, uint32
                 memcpy(o + 1, rgb, 3);
             }
         }
-    /* The colour of a transparent texel is black: between two texels the filter would mix it in and draw a dark edge.
-     * Next to the picture it takes its neighbours' colour instead, and stays transparent. */
-    for (int y = 0; y < (int)h; y++)
-        for (int x = 0; x < (int)w; x++) {
-            uint8_t* o = out + (y * (int)w + x) * 4;
-            if (o[0]) continue;
-            uint32_t n = 0, sum[3] = {0, 0, 0};
-            for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++) {
-                    const int nx = x + dx, ny = y + dy;
-                    if (nx < 0 || ny < 0 || nx >= (int)w || ny >= (int)h) continue;
-                    const uint8_t* q = out + (ny * (int)w + nx) * 4;
-                    if (q[0]) { n++; for (int k = 0; k < 3; k++) sum[k] += q[1 + k]; }
-                }
-            if (n) for (int k = 0; k < 3; k++) o[1 + k] = (uint8_t)(sum[k] / n);
-        }
+    carry_on(w, h, out);
 }
 
-static Seen* seen(uint32_t loc, uint32_t off)
+/* A detail layer alone. */
+static void decode(const uint8_t* src, uint32_t w, uint32_t h, uint8_t* out)
 {
-    for (Seen& s : s_seen) if (s.w && s.loc == loc && s.off == off) return &s;
+    for (uint32_t by = 0; by < h / 4; by++)
+        for (uint32_t bx = 0; bx < w / 4; bx++, src += 8) {
+            const bool four = le16(src) > le16(src + 2);
+            uint8_t c[4][3];
+            palette(src, four, c);
+            for (uint32_t i = 0; i < 16; i++) {
+                const uint32_t k = le32(src + 4) >> (2 * i) & 3;
+                uint8_t* o = out + ((by * 4 + i / 4) * w + bx * 4 + i % 4) * 4;
+                o[0] = four || k != 3 ? 255 : 0;
+                memcpy(o + 1, c[k], 3);
+            }
+        }
+    carry_on(w, h, out);
+}
+
+static Seen* seen(uint32_t loc, uint32_t off, uint32_t w, uint32_t h)
+{
+    for (Seen& s : s_seen) if (s.w == w && s.h == h && s.loc == loc && s.off == off) return &s;
     return NULL;
 }
 
-/* P5_PORTRAITS_DUMP=<folder>: the pairs that look like a picture and its layer but were left alone. */
+/* P5_PORTRAITS_DUMP=<folder>: the layers drawn over a picture of their size that were not taken for its detail. */
 static void report(const uint8_t* base, const uint8_t* detail, uint32_t w, uint32_t h, const Stats& s)
 {
     static const char* dir = getenv("P5_PORTRAITS_DUMP");
-    static uint64_t done[64];
+    static uint64_t done[40];
     static uint32_t n;
-    if (!dir || !*dir || n >= 64 || !s.holes || s.holes == s.texels) return;
-    if (detail != base + w * h && (!s.covered || s.near_ > 60)) return;
+    if (!dir || !*dir || n >= 40) return;
     const uint64_t key = hash(base, w * h) ^ hash(detail, w * h / 2);
     for (uint64_t d : done) if (d == key) return;
     done[n] = key;
@@ -177,67 +201,93 @@ static void report(const uint8_t* base, const uint8_t* detail, uint32_t w, uint3
 static bool pair(const uint8_t* base, const uint8_t* detail, uint32_t w, uint32_t h, bool tell)
 {
     Stats s;
-    if (!readable(base, w * h) || !readable(detail, w * h / 2)) return false;
+    if (!base || !detail || !readable(base, w * h) || !readable(detail, w * h / 2)) return false;
     if (is_detail(base, detail, w, h, &s)) return true;
     if (tell) report(base, detail, w, h, s);
     return false;
 }
 
+static bool ours(u32 fmt, u32 w, u32 h, u32 levels)
+{
+    return (fmt == DXT1 || fmt == DXT5) && levels <= 1 && w >= 8 && h >= 8 && !((w | h) & 3) && w <= 2048 && h <= 2048;
+}
+
+/* Each texture a draw samples, in order. */
+static void bound(void*, u32 fmt, u32 w, u32 h, u32 levels, u32 location, u32 offset)
+{
+    static Seen last;            /* w = 0: the last texture was no picture */
+    if (!ours(fmt, w, h, levels)) { last.w = 0; return; }
+    if (fmt == DXT5) { last = Seen{location, offset, w, h, 0, 0, 0, 0}; return; }
+    if (last.w != w || last.h != h) { last.w = 0; return; }
+    Seen* s = seen(last.loc, last.off, w, h);
+    if (!s) { s = &s_seen[s_seen_next++ % SEEN]; *s = last; }
+    last.w = 0;
+    if (s->when && s->dloc == location && s->doff == offset) return;
+    const uint32_t now = GetTickCount() | 1;
+    if (s->when && now - s->when < 100) return;        /* two layers over one picture: no flipping in every frame */
+    s->dloc = location; s->doff = offset; s->when = now;
+    rsx_draw_engine_texture_standins_changed();
+}
+
+static Merged* slot(uint64_t base, uint64_t detail, uint32_t bytes, bool* made)
+{
+    for (Merged& k : s_merged) if (k.px && k.base == base && k.detail == detail) { *made = true; return &k; }
+    Merged* m = &s_merged[s_next++ % SLOTS];
+    /* A new block each time: the engine tells one answer from another by its address. */
+    uint8_t* px = (uint8_t*)malloc(bytes);
+    if (!px) return NULL;
+    free(m->px);
+    *m = Merged{px, bytes, base, detail};
+    *made = false;
+    return m;
+}
+
 static int standin(void*, u32 fmt, u32 w, u32 h, u32 levels, const u8* src, u32 span, rsx_texture_standin* out)
 {
-    if ((fmt != DXT1 && fmt != DXT5) || levels > 1 || w < 8 || h < 8 || ((w | h) & 3)) return 0;
+    if (!ours(fmt, w, h, levels)) return 0;
     const rsx_texture_standin_ctx* at = rsx_draw_engine_standin_ctx();
     const uint32_t n5 = w * h, n1 = n5 / 2;
+    bool made;
+    Merged* m;
 
     if (fmt == DXT1) {
         if (span < n1) return 0;
-        const uint64_t hd = hash(src, n1);
-        for (const Seen& s : s_seen)
-            if (s.w == w && s.h == h && s.detail == hd) {
-                out->bytes = s_empty; out->fmt = ARGB_LINEAR; out->w = out->h = 4; out->levels = 1; out->pitch = 16;
-                return 1;
-            }
-        /* It came after its picture, or does not follow it in memory: merge them from the next frame on. */
+        Seen* b = NULL;
         for (Seen& s : s_seen)
-            if (s.w == w && s.h == h && s.moves < 16 && pair(s.px, src, w, h, true)) {
-                s.layer = src; s.moves++;
-                rsx_draw_engine_texture_standins_changed();
-                break;
-            }
-        return 0;
-    }
-
-    if (span < n5) return 0;
-    Seen* s = seen(at->location, at->offset);
-    if (!s || s->w != w || s->h != h || s->px != src) {
-        if (!s) s = &s_seen[s_seen_next++ % SEEN];
-        *s = Seen{at->location, at->offset, w, h, src, NULL, 0, 0};
-    }
-    s->detail = 0;
-    const uint8_t* detail = s->layer && pair(src, s->layer, w, h, false) ? s->layer : src + n5;
-    if (detail == src + n5 && !pair(src, detail, w, h, false)) return 0;
-    const uint64_t hb = hash(src, n5), hd = hash(detail, n1);
-    Merged* m = NULL;
-    for (Merged& k : s_merged) if (k.px && k.base == hb && k.detail == hd) m = &k;
-    if (!m) {
-        m = &s_merged[s_next++ % SLOTS];
-        if (m->cap < n5 * 4u) {
-            free(m->px);
-            m->px = (uint8_t*)malloc(n5 * 4u); m->cap = m->px ? n5 * 4u : 0;
-            if (!m->px) return 0;
+            if (s.w == w && s.h == h && s.when && s.dloc == at->location && s.doff == at->offset) { b = &s; if (s.detail) break; }
+        if (!b) return 0;
+        const uint64_t hd = hash(src, n1);
+        if (b->detail == hd) {
+            out->bytes = s_empty; out->fmt = ARGB_LINEAR; out->w = out->h = 4; out->levels = 1; out->pitch = 16;
+            return 1;
         }
-        m->base = hb; m->detail = hd;
-        merge(src, detail, w, h, m->px);
+        /* It was replaced after its picture was merged: merge them again from the next use on. */
+        if (!pair(rsx_draw_engine_guest_bytes(b->loc, b->off, n5), src, w, h, true)) return 0;
+        rsx_draw_engine_texture_standins_changed();
+        if (!(m = slot(0, hd, n5 * 4u, &made))) return 0;
+        if (!made) decode(src, w, h, m->px);
+    } else {
+        if (span < n5) return 0;
+        Seen* s = seen(at->location, at->offset, w, h);
+        if (!s) return 0;
+        s->detail = 0;
+        const uint8_t* detail = s->when ? rsx_draw_engine_guest_bytes(s->dloc, s->doff, n1) : NULL;
+        if (!pair(src, detail, w, h, false)) return 0;
+        const uint64_t hd = hash(detail, n1);
+        if (!(m = slot(hash(src, n5), hd, n5 * 4u, &made))) return 0;
+        if (!made) merge(src, detail, w, h, m->px);
+        s->detail = hd;
+        out->flags = RSX_STANDIN_CLAMP;
     }
-    s->detail = hd;
     out->bytes = m->px; out->fmt = ARGB_LINEAR; out->w = w; out->h = h; out->levels = 1; out->pitch = w * 4;
-    out->flags = RSX_STANDIN_CLAMP;
     return 1;
 }
 
 __attribute__((constructor)) static void init(void)
 {
     const char* e = getenv("P5_PORTRAITS");
-    if (!e || *e != '0') rsx_draw_engine_set_texture_standin(standin, NULL);
+    if (e && *e == '0') return;
+    rsx_draw_engine_set_texture_standin(standin, NULL);
+    rsx_draw_engine_set_texture_bound(bound, NULL);
 }
 #endif
