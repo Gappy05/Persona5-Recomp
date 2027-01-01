@@ -934,7 +934,7 @@ index 5fc16a68..c81c4990 100644
      /* A ring-full recycle is waiting on this: let it look now. */
      if (s_recycle_in_progress) gcm_drained_wake();
 diff --git a/libs/video/rsx_d3d12_engine.c b/libs/video/rsx_d3d12_engine.c
-index 0910d7e3..40187801 100644
+index 0910d7e3..c5f0637c 100644
 --- a/libs/video/rsx_d3d12_engine.c
 +++ b/libs/video/rsx_d3d12_engine.c
 @@ -50,6 +50,7 @@
@@ -972,7 +972,32 @@ index 0910d7e3..40187801 100644
          if (wp != HTCAPTION && !(wp >= HTLEFT && wp <= HTBOTTOMRIGHT)) break;
          /* fall through */
      case WM_SYSCOMMAND:
-@@ -3280,6 +3290,65 @@ static void dump_shader(const char* name, const void* text, size_t n)
+@@ -1763,11 +1773,11 @@ static const char kHelperHLSL[] =
+     "    return float4(float((v >> 8) & 255u), float(v & 255u), 0.0, float((v >> 16) & 255u)) / 255.0;\n"
+     "}\n";
+ 
+-static ID3DBlob* eng_compile(const char* src, u32 len, const char* entry, const char* target, const char* what)
++static ID3DBlob* eng_compile_at(const char* src, u32 len, const char* entry, const char* target, const char* what, UINT level)
+ {
+     ID3DBlob* b = NULL; ID3DBlob* e = NULL;
+     HRESULT hr = D3DCompile(src, len, what, NULL, NULL, entry, target,
+-                            D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_IEEE_STRICTNESS, 0, &b, &e);
++                            level | D3DCOMPILE_IEEE_STRICTNESS, 0, &b, &e);
+     if (FAILED(hr)) {
+         static int n = 0;
+         if (n < 32 && ++n)
+@@ -1779,6 +1789,10 @@ static ID3DBlob* eng_compile(const char* src, u32 len, const char* entry, const
+     RELEASE(e);
+     return b;
+ }
++static ID3DBlob* eng_compile(const char* src, u32 len, const char* entry, const char* target, const char* what)
++{
++    return eng_compile_at(src, len, entry, target, what, D3DCOMPILE_OPTIMIZATION_LEVEL3);
++}
+ 
+ static ID3D12PipelineState* eng_helper_pso(ID3DBlob* vs, ID3DBlob* ps, DXGI_FORMAT rt)
+ {
+@@ -3280,6 +3294,129 @@ static void dump_shader(const char* name, const void* text, size_t n)
   * compiled once however many pipeline variants reference it.
   * PS3RECOMP_DXBC_CACHE=<dir> keeps the bytecode on disk between runs. */
  static SRWLOCK s_blob_lock = SRWLOCK_INIT;
@@ -1035,14 +1060,109 @@ index 0910d7e3..40187801 100644
 +    free(f);
 +}
 +
++/* RSX_QUICK_SHADERS=1: a program met in play is compiled without optimisation
++ * first, and a thread of the lowest priority compiles it again at full
++ * optimisation into the bytecode cache while no frame waits. Off by default:
++ * on Persona 5's programs the quick compile took no less time than the full
++ * one (41 s against 36 s for 600 programs). The [shader-time] line measures
++ * both. */
++typedef struct EngRefine { struct EngRefine* next; char* hlsl; int stage; double quick_ms; char path[1024]; } EngRefine;
++static EngRefine *s_rf_head, *s_rf_tail;
++static HANDLE s_rf_thread;
++static u64 s_flight[64]; static u32 s_flight_n;      /* being compiled, under s_blob_lock */
++static CONDITION_VARIABLE s_flight_done = CONDITION_VARIABLE_INIT;
++
++static double eng_thread_ms(void)
++{
++    FILETIME c, x, k, u;
++    if (!GetThreadTimes(GetCurrentThread(), &c, &x, &k, &u)) return 0.0;
++    return (double)((((u64)k.dwHighDateTime << 32) | k.dwLowDateTime) + (((u64)u.dwHighDateTime << 32) | u.dwLowDateTime)) / 1e4;
++}
++static DWORD WINAPI eng_refiner(LPVOID arg)
++{
++    (void)arg;
++    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
++    double quick = 0.0, full = 0.0; u32 n = 0;
++    for (;;) {
++        AcquireSRWLockExclusive(&s_blob_lock);
++        EngRefine* r = s_flight_n ? NULL : s_rf_head;
++        if (r) { s_rf_head = r->next; if (!s_rf_head) s_rf_tail = NULL; }
++        ReleaseSRWLockExclusive(&s_blob_lock);
++        if (!r) { Sleep(100); continue; }
++        const double t0 = eng_thread_ms();
++        ID3DBlob* b = eng_compile(r->hlsl, (u32)strlen(r->hlsl), "main", r->stage == 0 ? "vs_5_0" : "ps_5_0", "refined program");
++        full += eng_thread_ms() - t0; quick += r->quick_ms;
++        if (b) { eng_blob_save(b, r->path); CALL0(b, Release); }
++        free(r->hlsl); free(r);
++        if (++n % 25u == 0u)
++            fprintf(stderr, "[shader-time] %u programs: quick %.0f ms, full %.0f ms of CPU\n", n, quick, full);
++    }
++}
++static void eng_refine_later(const char* hlsl, u32 len, int stage, double quick_ms, const char* path)
++{
++    EngRefine* r = (EngRefine*)calloc(1, sizeof *r);
++    char* text = (char*)malloc((size_t)len + 1u);
++    if (!r || !text) { free(r); free(text); return; }
++    memcpy(text, hlsl, (size_t)len + 1u);
++    r->hlsl = text; r->stage = stage; r->quick_ms = quick_ms;
++    snprintf(r->path, sizeof r->path, "%s", path);
++    AcquireSRWLockExclusive(&s_blob_lock);
++    if (s_rf_tail) s_rf_tail->next = r; else s_rf_head = r;
++    s_rf_tail = r;
++    if (!s_rf_thread) s_rf_thread = CreateThread(NULL, 0, eng_refiner, NULL, 0, NULL);
++    ReleaseSRWLockExclusive(&s_blob_lock);
++}
++
++/* Another thread is compiling this text now. */
++static int eng_shader_busy(const char* hlsl)
++{
++    const u64 hash = fnv1a64(hlsl, (u32)strlen(hlsl), 1469598103934665603ull);
++    int busy = 0;
++    AcquireSRWLockExclusive(&s_blob_lock);
++    for (u32 i = 0; i < s_flight_n; i++) busy |= s_flight[i] == hash;
++    ReleaseSRWLockExclusive(&s_blob_lock);
++    return busy;
++}
++
  static ID3DBlob* eng_shader(const char* hlsl, int stage, const char* what)
  {
      const u32 len = (u32)strlen(hlsl);
-@@ -3321,15 +3390,7 @@ static ID3DBlob* eng_shader(const char* hlsl, int stage, const char* what)
+@@ -3288,11 +3425,20 @@ static ID3DBlob* eng_shader(const char* hlsl, int stage, const char* what)
+      * is 20-300 ms, and with it inside s_pipe_lock every state object the
+      * walker had to build for a draw queued behind the build thread: frames
+      * of 100-300 ms the first time through an area, on a machine without the
+-     * bytecode cache. Two threads compiling the same text keep the first
+-     * one in. */
++     * bytecode cache. A text another thread is compiling is waited for, not
++     * compiled again: a scene's new pipelines share their programs (14 with
++     * 4 vertex and 8 fragment programs), and all start at once. */
++    int mine = 0;
+     AcquireSRWLockExclusive(&s_blob_lock);
+-    for (u32 i = 0; i < s_blob_count; i++)
+-        if (s_blob[i].hash == hash) { ID3DBlob* b = s_blob[i].blob; ReleaseSRWLockExclusive(&s_blob_lock); return b; }
++    for (;;) {
++        for (u32 i = 0; i < s_blob_count; i++)
++            if (s_blob[i].hash == hash) { ID3DBlob* b = s_blob[i].blob; ReleaseSRWLockExclusive(&s_blob_lock); return b; }
++        int busy = 0;
++        for (u32 i = 0; i < s_flight_n; i++) busy |= s_flight[i] == hash;
++        if (!busy) break;
++        SleepConditionVariableSRW(&s_flight_done, &s_blob_lock, INFINITE, 0);
++    }
++    if (s_flight_n < 64u) { s_flight[s_flight_n++] = hash; mine = 1; }
+     ReleaseSRWLockExclusive(&s_blob_lock);
+ 
+     char name[96];
+@@ -3320,18 +3466,21 @@ static ID3DBlob* eng_shader(const char* hlsl, int stage, const char* what)
+     }
      if (!blob) {
          snprintf(name, sizeof name, "%s %016llx", what, (unsigned long long)hash);
-         blob = eng_compile(hlsl, len, "main", stage == 0 ? "vs_5_0" : "ps_5_0", name);
--        if (blob && cpath[0]) {
+-        blob = eng_compile(hlsl, len, "main", stage == 0 ? "vs_5_0" : "ps_5_0", name);
++        static int quick = -1;
++        if (quick < 0) { const char* e = getenv("RSX_QUICK_SHADERS"); quick = e && e[0] == '1'; }
++        const double t0 = eng_thread_ms();
++        blob = eng_compile_at(hlsl, len, "main", stage == 0 ? "vs_5_0" : "ps_5_0", name,
++                              quick && cpath[0] ? D3DCOMPILE_OPTIMIZATION_LEVEL0 : D3DCOMPILE_OPTIMIZATION_LEVEL3);
+         if (blob && cpath[0]) {
 -            char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", cpath);
 -            FILE* cf = fopen(tmp, "wb");
 -            if (cf) {
@@ -1050,12 +1170,19 @@ index 0910d7e3..40187801 100644
 -                fclose(cf);
 -                remove(cpath); rename(tmp, cpath);
 -            }
--        }
-+        if (blob && cpath[0]) eng_blob_save(blob, cpath);
++            eng_blob_save(blob, cpath);
++            if (quick) eng_refine_later(hlsl, len, stage, eng_thread_ms() - t0, cpath);
+         }
      }
      AcquireSRWLockExclusive(&s_blob_lock);
++    if (mine) {
++        for (u32 i = 0; i < s_flight_n; i++) if (s_flight[i] == hash) { s_flight[i] = s_flight[--s_flight_n]; break; }
++        WakeAllConditionVariable(&s_flight_done);   /* they look once this lock is released */
++    }
      for (u32 i = 0; i < s_blob_count; i++)
-@@ -3405,13 +3466,19 @@ static u32 eng_vs_blocks(const char* vs)
+         if (s_blob[i].hash == hash) {   /* compiled by another thread meanwhile */
+             ID3DBlob* b = s_blob[i].blob;
+@@ -3405,13 +3554,19 @@ static u32 eng_vs_blocks(const char* vs)
      return decl == 1 ? m : ENG_VS_BLOCKS_ALL;
  }
  
@@ -1076,7 +1203,7 @@ index 0910d7e3..40187801 100644
      if (!rt_count) rt_count = 1;
      if (rt_count > RSX_BE_MAX_COLOR_TARGETS) rt_count = RSX_BE_MAX_COLOR_TARGETS;
      if (s_pipe_count >= ENG_MAX_PIPES) return 0;
-@@ -3419,8 +3486,8 @@ static u32 eng_pipeline_create_locked(ID3DBlob* vs, ID3DBlob* ps, const char* vs
+@@ -3419,8 +3574,8 @@ static u32 eng_pipeline_create_locked(ID3DBlob* vs, ID3DBlob* ps, const char* vs
  
      EngPipeline* p = &s_pipe[s_pipe_count];
      memset(p, 0, sizeof *p);
@@ -1087,7 +1214,7 @@ index 0910d7e3..40187801 100644
      if (wp) p->ps_plain = _strdup(ps_hlsl);   /* at any scale: a rescale rebuilds from it */
      p->vs_blocks = eng_vs_blocks(vs_hlsl);
      p->hdr_plane = strstr(ps_hlsl, "rsx_hdr_plane") != NULL;
-@@ -3435,8 +3502,7 @@ static u32 eng_pipeline_create_locked(ID3DBlob* vs, ID3DBlob* ps, const char* vs
+@@ -3435,8 +3590,7 @@ static u32 eng_pipeline_create_locked(ID3DBlob* vs, ID3DBlob* ps, const char* vs
      }
      D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd = &p->desc;
      pd->pRootSignature = s_rootsig;
@@ -1097,7 +1224,7 @@ index 0910d7e3..40187801 100644
      pd->InputLayout.pInputElementDescs = layout->count ? p->il : NULL;
      pd->InputLayout.NumElements = layout->count;
      pd->SampleMask = UINT_MAX;
-@@ -3532,6 +3598,60 @@ static u32 eng_pipeline_create(void* user, const char* vs_hlsl, const char* ps_h
+@@ -3532,6 +3686,62 @@ static u32 eng_pipeline_create(void* user, const char* vs_hlsl, const char* ps_h
      return h;
  }
  
@@ -1124,8 +1251,10 @@ index 0910d7e3..40187801 100644
 +    (void)user;
 +    if (!pipeline || pipeline > s_pipe_count) return 0;
 +    EngPipeline* p = &s_pipe[pipeline - 1];
++    /* The vertex program is often another build's too: do the fragment one meanwhile. */
++    ID3DBlob* ps = eng_shader_busy(vs_hlsl) ? eng_fp_blob(ps_hlsl) : NULL;
 +    ID3DBlob* vs = eng_shader(vs_hlsl, 0, "vp");
-+    ID3DBlob* ps = vs ? eng_fp_blob(ps_hlsl) : NULL;
++    if (vs && !ps) ps = eng_fp_blob(ps_hlsl);
 +    if (vs && ps) {
 +        AcquireSRWLockExclusive(&s_pipe_lock);
 +        CALL0(vs, AddRef); CALL0(ps, AddRef);
@@ -1158,7 +1287,7 @@ index 0910d7e3..40187801 100644
  static void eng_pipeline_release(void* user, u32 pipeline)
  {
      (void)user;
-@@ -3863,6 +3983,30 @@ static void eng_draw(void* user, rsx_topology topology, const void* vertices, u3
+@@ -3863,6 +4073,30 @@ static void eng_draw(void* user, rsx_topology topology, const void* vertices, u3
      r->vis = s_vis_cur;
      eng_record_mv(r);
  }
@@ -1189,7 +1318,7 @@ index 0910d7e3..40187801 100644
  static void eng_draw_buffer(void* user, rsx_topology topology, u32 buffer, u32 vb_off,
                              u32 vertex_count, u32 stride, u32 ib_off, u32 index_count)
  {
-@@ -4842,6 +4986,7 @@ static void eng_encode_draw(const EngRecord* r)
+@@ -4842,6 +5076,7 @@ static void eng_encode_draw(const EngRecord* r)
          for (u32 k = 0; ms && k < nrt; k++) { EngObj* o = eng_owner(r->rt[k]); ms = o && o->ms != NULL; }
          if (ms) ms = eng_ms_make(depth);
      }
@@ -1197,7 +1326,7 @@ index 0910d7e3..40187801 100644
      ID3D12PipelineState* pso = ms ? eng_pso_ms(r->pipeline, topo_class(r->topology))
                                    : eng_pso_for(r->pipeline, topo_class(r->topology), !scaled);
      if (!pso) return;
-@@ -5110,6 +5255,7 @@ static int eng_encode_copy_draw(const EngRecord* r, u32 T, u32 S)
+@@ -5110,6 +5345,7 @@ static int eng_encode_copy_draw(const EngRecord* r, u32 T, u32 S)
       * to resolve the whole twin first: at 4K, ~25 snapshots a frame, that
       * resolve was the largest single item of the MSAA frame's GPU time. */
      const int ms = t->ms && t->ms_dirty;
@@ -1205,7 +1334,7 @@ index 0910d7e3..40187801 100644
      ID3D12PipelineState* pso = eng_copy_pso(r->pipeline, topo_class(r->topology), sn->fmt, ms);
      if (!pso) return 0;
      D3D12_GPU_VIRTUAL_ADDRESS vb_va, ib_va; u32 vleft;
-@@ -5267,6 +5413,7 @@ static void eng_encode_mv_draw(const EngRecord* r)
+@@ -5267,6 +5503,7 @@ static void eng_encode_mv_draw(const EngRecord* r)
      if (c0 != eng_owner(rsx_dlss_scene_color())) return;
      ID3D12Resource* res = NULL; u32* st = NULL; u64 rtvp = 0; int fresh = 0;
      if (!rsx_dlss_mv_target(c0->w, c0->h, &res, &st, &rtvp, &fresh)) return;
@@ -1213,7 +1342,7 @@ index 0910d7e3..40187801 100644
      ID3D12PipelineState* pso = eng_mv_pso(r->pipeline, topo_class(r->topology));
      if (!pso) return;
      D3D12_GPU_VIRTUAL_ADDRESS vb_va, ib_va; u32 vleft;
-@@ -5672,7 +5819,9 @@ static u64 eng_submit_list(u64 batch_fence)
+@@ -5672,7 +5909,9 @@ static u64 eng_submit_list(u64 batch_fence)
          s_ts_slot[s_slot].tr = 0;
          EngTrSub* ts = tr_on() && s_tr_cur ? &s_trs[s_tr_cur - 1] : NULL;
          if (ts) { s_ts_slot[s_slot].tr = s_tr_cur; ts->exec = tr_now(); ts->recs = s_enc.at; ts->queries = s_q_used; ts->draws = (u32)(s_gt_draws - s_tr_d0); ts->wait = s_submit_kind; ts->rec = s_tr_first; s_tr_first = 0; }
@@ -1224,7 +1353,7 @@ index 0910d7e3..40187801 100644
          if (ts) ts->done = tr_now();
      }
      u64 f = batch_fence;
-@@ -6486,6 +6635,7 @@ static void eng_submit_done(void)
+@@ -6486,6 +6725,7 @@ static void eng_submit_done(void)
  
  static void eng_submit(u32 present_surface, int wait)
  {
@@ -1232,7 +1361,7 @@ index 0910d7e3..40187801 100644
      if (!s_walker_tid) s_walker_tid = GetCurrentThreadId();
      if (!s_ready) {
          eng_enc_drain();
-@@ -7000,6 +7150,8 @@ static const rsx_draw_backend s_engine_backend = {
+@@ -7000,6 +7240,8 @@ static const rsx_draw_backend s_engine_backend = {
      .query_report         = eng_query_report,
      .pipeline_create      = eng_pipeline_create,
      .pipeline_release     = eng_pipeline_release,
@@ -1241,7 +1370,7 @@ index 0910d7e3..40187801 100644
      .bind_targets         = eng_bind_targets,
      .bind_pipeline        = eng_bind_pipeline,
      .bind_vs_constants    = eng_bind_vs_constants,
-@@ -7012,6 +7164,7 @@ static const rsx_draw_backend s_engine_backend = {
+@@ -7012,6 +7254,7 @@ static const rsx_draw_backend s_engine_backend = {
      .set_stencil_ref      = eng_set_stencil_ref,
      .set_depth_bias       = eng_set_depth_bias,
      .draw                 = eng_draw,
