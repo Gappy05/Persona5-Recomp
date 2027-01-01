@@ -10,10 +10,14 @@
   powershell -ExecutionPolicy Bypass -File installer.ps1 -Iso "D:\Persona 5.iso"
 #>
 param(
-    [Parameter(Mandatory = $true)][string]$Iso,
+    [string]$Iso,
     [string]$Travail = (Join-Path $PSScriptRoot 'travail'),
     # Compilations simultanées ; 0 : selon le processeur et la mémoire.
-    [int]$Taches = 0
+    [int]$Taches = 0,
+    # Garde la fenêtre ouverte à la fin (utilisé par le lanceur).
+    [switch]$Pause,
+    # Prépare seulement les outils et le toolkit, sans disque (vérification automatique).
+    [switch]$OutilsSeulement
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -29,10 +33,25 @@ $Outils = @(
        Sha = '892547bec5caaf6266d8fb77bf8369190fdbd24620fd8216a59f33906613923e' },
     @{ Nom = 'ffmpeg'    # vidéos du jeu, chargé à l'exécution
        Url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-full_build-shared.7z'
-       Sha = '6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7' }
+       Sha = '6bc6f09cd4379ed914489728044c1e0115861a9d47f7a1c07d71b8bec02708d7' },
+    @{ Nom = 'python'    # paquet NuGet officiel de Python, sans installation
+       Url = 'https://api.nuget.org/v3-flatcontainer/python/3.13.7/python.3.13.7.nupkg'
+       Sha = 'e74272a824e23702dfb5f3e11c3660ceabac7487e3366d4551391db5cd762853' }
 )
 
-function Write-Etape($texte) { Write-Host "`n== $texte" -ForegroundColor Cyan }
+# RecompLauncher lit les lignes « progress <0 à 1> <texte> » et les erreurs en UTF-8.
+if ($env:RECOMPLAUNCHER) { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false }
+trap {
+    Write-Host "`
+ERREUR / ERROR : $_" -ForegroundColor Red
+    if ($Pause) { Read-Host 'Entrée pour fermer / Enter to close' | Out-Null }
+    exit 1
+}
+function Write-Etape($texte, $part = 0) {
+    Write-Host "`
+== $texte" -ForegroundColor Cyan
+    if ($env:RECOMPLAUNCHER) { [Console]::Out.WriteLine('progress {0} {1}', $part.ToString([Globalization.CultureInfo]::InvariantCulture), $texte) }
+}
 function Invoke-Outil {
     param([string]$Programme, [string[]]$Arguments)
     & $Programme @Arguments
@@ -58,32 +77,35 @@ function Get-Outil($o) {
 }
 
 # ---------------------------------------------------------------- vérifications
-$Iso = (Resolve-Path -LiteralPath $Iso).Path
+if (-not $OutilsSeulement) {
+    if (-not $Iso) { throw "Indiquez votre ISO / give your ISO: -Iso 'D:\Persona 5.iso'" }
+    $Iso = (Resolve-Path -LiteralPath $Iso).Path
+}
 New-Item -ItemType Directory -Force $Travail, "$Travail\telechargements" | Out-Null
 $Travail = (Resolve-Path -LiteralPath $Travail).Path
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git est introuvable : https://git-scm.com/download/win' }
-if (-not (Get-Command py -ErrorAction SilentlyContinue)) { throw 'Python 3.10 ou plus récent est introuvable : https://www.python.org/downloads/' }
-$Python = (& py -3 -c 'import sys; print(sys.executable if sys.version_info >= (3, 10) else str())')
-if (-not $Python) { throw 'Python 3.10 ou plus récent est nécessaire.' }
 
 $Jeu = Join-Path $Travail 'jeu'
 $Elf = Join-Path $Jeu 'input\EBOOT.elf'
 $Gen = Join-Path $Travail 'gen'
 $Build = Join-Path $Travail 'build'
-$Ce = Join-Path $Travail 'ps3recomp-ce'
+# La version à télécharger contient le toolkit déjà corrigé ; un clone du dépôt le récupère avec Git.
+$CeFourni = Join-Path $PSScriptRoot 'ps3recomp-ce'
+$Ce = if (Test-Path "$CeFourni\tools\ppu_lifter.py") { $CeFourni } else { Join-Path $Travail 'ps3recomp-ce' }
 $Port = Join-Path $PSScriptRoot 'port'
 
-Write-Etape '1/6 Outils'
+Write-Etape '1/6 Outils / tools' 0.01
 $dossiers = @{}
 foreach ($o in $Outils) { $dossiers[$o.Nom] = Get-Outil $o }
 $env:PATH = "$($dossiers.winlibs)\mingw64\bin;$env:PATH"
+$Python = "$($dossiers.python)\tools\python.exe"
 $Ffmpeg = (Get-ChildItem $dossiers.ffmpeg -Directory | Where-Object { Test-Path "$($_.FullName)\include\libavcodec" }).FullName
 
-Write-Etape '2/6 Toolkit ps3recomp-ce'
+Write-Etape '2/6 Toolkit ps3recomp-ce' 0.08
 $patch = Join-Path $PSScriptRoot 'patches\ps3recomp-ce.patch'
 $version = "$($Toolkit.Commit) $((Get-FileHash $patch -Algorithm SHA256).Hash)"
 $temoin = Join-Path $Travail 'toolkit.txt'
-if (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $version) {
+if ($Ce -ne $CeFourni -and (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $version)) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Git est introuvable / Git is missing: https://git-scm.com/download/win' }
     if (-not (Test-Path "$Ce\.git")) { Invoke-Outil git @('clone', '--quiet', '-c', 'core.autocrlf=false', $Toolkit.Url, $Ce) }
     Invoke-Outil git @('-C', $Ce, 'fetch', '--quiet', 'origin')
     Invoke-Outil git @('-C', $Ce, 'checkout', '--quiet', '--force', $Toolkit.Commit)
@@ -93,7 +115,15 @@ if (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $version) {
     Set-Content $temoin $version
 }
 
-Write-Etape '3/6 Disque'
+if ($OutilsSeulement) {
+    Invoke-Outil $Python @('--version')
+    Invoke-Outil clang @('--version')
+    Invoke-Outil cmake @('--version')
+    Write-Host 'Outils prêts / tools ready' -ForegroundColor Green
+    exit 0
+}
+
+Write-Etape '3/6 Disque / disc' 0.1
 Invoke-Outil $Python @("$PSScriptRoot\outils\extraire_iso.py", $Iso, "$Jeu\Game")
 if (-not (Test-Path $Elf)) {
     New-Item -ItemType Directory -Force "$Jeu\input" | Out-Null
@@ -102,7 +132,7 @@ if (-not (Test-Path $Elf)) {
     if (-not (Test-Path $Elf)) { throw "RPCS3 n'a pas pu déchiffrer EBOOT.BIN." }
 }
 
-Write-Etape '4/6 Recompilation du code du jeu'
+Write-Etape '4/6 Recompilation du code du jeu / recompiling the game code' 0.3
 $empreinte = "$version $((Get-FileHash $Elf -Algorithm SHA256).Hash) $((Get-FileHash "$Port\lift_jobs.py").Hash) $((Get-FileHash "$Port\fps60.json").Hash)"
 $temoin = Join-Path $Gen 'version.txt'
 if (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $empreinte -or -not (Test-Path "$Port\jobs\p5_jobs.c")) {
@@ -118,7 +148,7 @@ if (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $empreinte -or -not (
     Set-Content $temoin $empreinte
 }
 
-Write-Etape '5/6 Compilation (longue la première fois)'
+Write-Etape '5/6 Compilation, longue la première fois / compiling, slow the first time' 0.4
 if ($Taches -le 0) {
     $go = [math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
     $Taches = [math]::Max(1, [math]::Min([Environment]::ProcessorCount, $go - 3))
@@ -132,9 +162,10 @@ Invoke-Outil cmake @('-S', $Port, '-B', $Build, '-G', 'Ninja',
     '-DPS3RECOMP_FFMPEG_RUNTIME=ON', "-DPS3RECOMP_FFMPEG_INCLUDE_DIR=$(& $cm "$Ffmpeg\include")")
 Invoke-Outil ninja @('-C', $Build, '-j', "$Taches")
 
-Write-Etape '6/6 Assemblage'
+Write-Etape '6/6 Assemblage / putting it together' 0.98
 Copy-Item "$Build\MyGameRecomp.exe" "$Jeu\Persona5Recomp.exe"
 Copy-Item "$PSScriptRoot\lanceur\LANCER.bat" $Jeu
 if (-not (Test-Path "$Jeu\REGLAGES.txt")) { Copy-Item "$PSScriptRoot\lanceur\REGLAGES.txt" $Jeu }   # garde ceux du joueur
 foreach ($dll in 'avcodec-*.dll', 'avutil-*.dll', 'swresample-*.dll') { Copy-Item "$Ffmpeg\bin\$dll" $Jeu }
-Write-Host "`nTerminé. Lancez : $Jeu\LANCER.bat" -ForegroundColor Green
+Write-Host "`nTerminé / done: $Jeu\LANCER.bat" -ForegroundColor Green
+if ($Pause) { Read-Host 'Entrée pour fermer / Enter to close' | Out-Null }

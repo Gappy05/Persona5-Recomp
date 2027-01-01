@@ -1,0 +1,53 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Gappy05/Persona5-Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your decrypted disc image (.iso) of the European release, BLES02247.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "ids": ["BLES02247"] }
+    }
+  ],
+  "prepare": {
+    "program": ["Persona5Recomp-Launcher.exe"],
+    "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
+    "label": "Building the game from your disc",
+    "done": ["{data}/jeu/Persona5Recomp.exe", "{data}/jeu/LANCER.bat"]
+  },
+  "start": {
+    "program": ["Persona5Recomp-Launcher.exe"],
+    "args": ["--play", "--data", "{data}"]
+  },
+  "saves": ["{data}/jeu/hdd0/home"],
+  "config": [{ "format": "ini", "file": [{ "path": "{data}/jeu/REGLAGES.txt" }] }],
+  "settings": [
+    {
+      "id": "fps", "label": "Frame Rate", "help": "The game speed is the same. Choose 30 if your PC cannot hold 60.",
+      "choices": [
+        { "label": "60", "set": { "P5_FPS": "60" } },
+        { "label": "30 (PS3)", "set": { "P5_FPS": "30" } }
+      ],
+      "defaults": { "P5_FPS": "60" }
+    },
+    {
+      "id": "resolution", "label": "Resolution", "help": "What the game draws at. 720p is the console's own.",
+      "choices": [
+        { "label": "720p", "set": { "RSX_SCALE": "1" } },
+        { "label": "1080p", "set": { "RSX_SCALE": "1.5" } },
+        { "label": "1440p", "set": { "RSX_SCALE": "2" } },
+        { "label": "4K", "set": { "RSX_SCALE": "3" } }
+      ],
+      "defaults": { "RSX_SCALE": "1" }
+    },
+    {
+      "id": "display", "label": "Display",
+      "choices": [
+        { "label": "Window", "set": { "RSX_DISPLAY": "windowed" } },
+        { "label": "Full Screen", "set": { "RSX_DISPLAY": "borderless" } }
+      ],
+      "defaults": { "RSX_DISPLAY": "windowed" }
+    }
+  ]
+}

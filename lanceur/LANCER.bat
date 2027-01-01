@@ -2,15 +2,9 @@
 setlocal
 cd /d "%~dp0"
 title Persona 5 Recomp
-if not exist "input\EBOOT.elf" (echo ERREUR : input\EBOOT.elf est introuvable. & pause & exit /b 1)
-if not exist "Game\PS3_GAME\USRDIR\hdd.cpk" (echo ERREUR : Game\PS3_GAME\USRDIR\hdd.cpk est introuvable. & pause & exit /b 1)
-if exist "p5_part0" (
-  echo Preparation du programme...
-  copy /b /y "p5_part*" "p5.zip" >nul
-  tar -xf "p5.zip"
-  if not errorlevel 1 (for %%F in (p5_part0 p5_part1 p5_part2 p5_part3 p5_part4 p5_part5 p5.zip) do if exist "%%F" del /q "%%F")
-)
-if not exist "Persona5Recomp.exe" (echo ERREUR : Persona5Recomp.exe est introuvable. & pause & exit /b 1)
+if not exist "input\EBOOT.elf" (echo ERREUR : input\EBOOT.elf est introuvable. & call :pause & exit /b 1)
+if not exist "Game\PS3_GAME\USRDIR\hdd.cpk" (echo ERREUR : Game\PS3_GAME\USRDIR\hdd.cpk est introuvable. & call :pause & exit /b 1)
+if not exist "Persona5Recomp.exe" (echo ERREUR : Persona5Recomp.exe est introuvable. & call :pause & exit /b 1)
 if not exist "hdd0\game" mkdir "hdd0\game"
 if not exist "logs" mkdir "logs"
 if not exist "shaders" mkdir "shaders"
@@ -44,7 +38,13 @@ call :essai 4 "sans la carte graphique, tres lent"
 :fin
 echo.
 if defined PLANTE echo Le jeu a plante. Le dossier logs contient de quoi comprendre pourquoi.
-pause
+call :pause
+if defined PLANTE exit /b 1
+exit /b 0
+
+rem Le lanceur definit P5_SANS_PAUSE : personne ne verrait la fenetre attendre.
+:pause
+if not defined P5_SANS_PAUSE pause
 exit /b 0
 
 :essai
