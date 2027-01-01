@@ -1,0 +1,54 @@
+# Une étiquette v* fabrique la version à télécharger, l'essaie sous Windows, puis la publie en bêta (pre-release).
+# Un essai sans publier : onglet Actions > Release > Run workflow.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths: [installer.ps1, 'lanceur/**', 'outils/**', .github/workflows/release.yml]
+permissions:
+  contents: read
+jobs:
+  fabriquer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
+      - run: python3 outils/verifier_depot.py
+      - run: python3 outils/faire_release.py "${{ github.ref_type == 'tag' && github.ref_name || 'essai' }}" sortie
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: sortie/*.zip }
+  essayer:
+    needs: fabriquer
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: zip }
+      # Windows PowerShell 5.1, celui des joueurs. Sans disque, on va jusqu'aux outils et au refus d'un faux ISO.
+      - name: Outils de l'installateur et refus d'un faux ISO
+        shell: powershell
+        run: |
+          Expand-Archive (Get-Item zip\*.zip) 'C:\Essai P5'
+          cd (Get-Item 'C:\Essai P5\*').FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File installer.ps1 -OutilsSeulement
+          if ($LASTEXITCODE) { exit 1 }
+          Set-Content faux.iso ('x' * 100000)
+          $p = Start-Process .\Persona5Recomp-Launcher.exe -ArgumentList '--prepare', '--game=faux.iso' -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -eq 0) { 'un faux ISO est accepté'; exit 1 }
+          exit 0
+  publier:
+    if: github.ref_type == 'tag'
+    needs: essayer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: zip }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" zip/*.zip --prerelease --title "$GITHUB_REF_NAME" --notes-file docs/NOTES_VERSION.md
