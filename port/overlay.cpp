@@ -46,8 +46,11 @@ static void fill(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE rt, c
     for (int i = 0; i < n; i += 32) l->ClearRenderTargetView(rt, colour, (UINT)(n - i < 32 ? n - i : 32), r + i);
 }
 
+void p5_cadence_wait(void);   /* cadence.cpp */
+
 static void draw(const rsx_overlay_frame* f, void*)
 {
+    p5_cadence_wait();   /* called for every frame shown, F3 or not */
     static int on = -1, was = 0;
     if (on < 0) { const char* e = getenv("P5_OVERLAY"); on = !(e && *e == '0'); }
     const int key = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;

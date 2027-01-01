@@ -87,6 +87,7 @@ de la v16 l'utilisent. Il faut un processeur avec AVX2 et FMA, comme pour les jo
 ```
 Persona5Recomp.exe
 LANCER.bat
+REGLAGES.txt           (facultatif)
 input\EBOOT.elf
 Game\PS3_GAME\...      (contenu du disque)
 ```

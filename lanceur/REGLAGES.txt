@@ -1,0 +1,17 @@
+# Reglages de Persona 5 Recomp. Modifiez, enregistrez, puis lancez LANCER.bat.
+
+# Fenetre : windowed (fenetre) ou borderless (plein ecran sans bordure)
+RSX_DISPLAY=windowed
+
+# Resolution du rendu : 1 = 720p, 1.5 = 1080p, 2 = 1440p, 3 = 4K
+# Le premier passage dans un nouveau lieu peut saccader, le temps de preparer les shaders.
+RSX_SCALE=1
+
+# Vitesse : 30 comme sur PS3. 60 est experimental, certaines animations vont trop vite.
+P5_FPS=30
+
+# Compteur de FPS au demarrage : 1 ou 0 (F3 en jeu)
+P5_OVERLAY=1
+
+# Aller droit au menu : 1, ou 0 pour voir les logos et l'intro
+P5_AUTOBOOT=1

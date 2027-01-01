@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Persona 5 Recomp - test
+title Persona 5 Recomp
 if not exist "input\EBOOT.elf" (echo ERREUR : input\EBOOT.elf est introuvable. & pause & exit /b 1)
 if not exist "Game\PS3_GAME\USRDIR\hdd.cpk" (echo ERREUR : Game\PS3_GAME\USRDIR\hdd.cpk est introuvable. & pause & exit /b 1)
 if exist "p5_part0" (
@@ -27,7 +27,9 @@ set "PS3RECOMP_REMAP_FLAT=1"
 set "RSX_ENCODE_THREAD=1"
 set "RSX_VCACHE=0"
 set "RSX_VFETCH_THREAD=2"
-echo Version 5. Si le jeu plante, d'autres reglages sont essayes tout seuls (4 essais au maximum).
+rem Reglages du joueur : une ligne NOM=valeur, les lignes qui commencent par # sont ignorees.
+if exist "REGLAGES.txt" for /f "usebackq eol=# tokens=1,* delims==" %%A in ("REGLAGES.txt") do set "%%A=%%B"
+echo Si le jeu plante, d'autres reglages sont essayes tout seuls (4 essais au maximum).
 echo.
 call :essai 1 "reglages normaux"
 if not defined PLANTE goto fin
@@ -41,7 +43,7 @@ set "RSX_D3D12_WARP=1"
 call :essai 4 "sans la carte graphique, tres lent"
 :fin
 echo.
-echo Test termine. Tu peux fermer cette fenetre et prevenir Claude.
+if defined PLANTE echo Le jeu a plante. Le dossier logs contient de quoi comprendre pourquoi.
 pause
 exit /b 0
 

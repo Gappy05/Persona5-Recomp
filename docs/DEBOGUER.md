@@ -4,6 +4,8 @@
 
 | Variable | Effet |
 |---|---|
+| `P5_FPS=30`, `60` ou `0` | cadence du jeu. `30` par défaut, `60` expérimental, `0` sans limite : le jeu accélère avec les FPS, à réserver aux mesures de performance |
+| `REGLAGES.txt` | les réglages du joueur, lus par `LANCER.bat`. Ils passent **avant** une variable définie dans le terminal : pour un test, modifiez ou retirez le fichier |
 | `P5_AUTOBOOT=0` | désactive le démarrage direct au menu |
 | `P5_OVERLAY=0` | démarre sans l'overlay (F3 le remet) |
 | `P5_PROF=<fichier>` | profil de tous les fils, 8 s après l'arrivée au menu |
@@ -34,17 +36,21 @@ Les captures contiennent des données du jeu : ne pas les publier.
 | Écran-titre tout blanc | `fog.y` doit être le facteur de brouillard, pas la distance |
 | 8 FPS alors que les fils SPU dorment | le drapeau `isSync` d'un push ne crée **pas** d'ordre entre les jobs ; seul `PushSync(tagMask)` le fait |
 | Jobs lents malgré `--regcache` | les 128 registres étaient sauvés et rechargés à chaque étiquette pour tester une interruption |
+| Le jeu va trop vite au-delà de 30 FPS | le moteur avance d'un pas par image. L'attente GPU de la PS3 (label `0x5A0`, `GCM_SEMA_ACQUIRE`) fait tomber à 20 FPS dès qu'une image dépasse un peu : la cadence est donc tenue à l'horloge. Voir `port/cadence.cpp` |
 
 ## Mesurer et comparer en jeu
 
 - `P5_PROF=<fichier>` : **F4** échantillonne tous les fils pendant 6 s
 - **F6 / F7** : un fil de jobs en moins / en plus (`SPURS_JQ_LANES_MAX=9` pour dépasser le nombre de départ)
 - **F8** : cache de sommets coupé / remis
-- `P5_AUTOLOAD=1` : charge la première sauvegarde et passe les cinématiques tout seul
+- `P5_AUTOLOAD=1` : charge la première sauvegarde et passe les cinématiques tout seul (délais réglés pour `P5_FPS=0`)
 - `P5_ROUTE=w20,U8,z,F4` : ensuite, joue ce parcours sans personne au clavier (`U D L R` + secondes : marcher,
   `z` croix, `s` START, `w` attendre, `F4 F5 F9 F11` : ces touches, `z*5` : cinq fois)
 - **F9** : nombre de fils de conversion des sommets, de 0 à 3 (`RSX_VFETCH_THREAD`)
 - **F5** : capture des jobs d'une image (`SPURS_JQ_FRAMEDUMP=<fichier>`), à rejouer avec `P5_RIG` et `RIG_FRAME`
+- `RSX_HITCH_LOG=50` : écrit dans le journal chaque image de plus de 50 ms, avec le nombre de shaders compilés
+- `RSX_ASYNC_RESERVE=0` : revient à la préparation des shaders un par un, pour comparer. Donner un dossier vide à
+  `PS3RECOMP_DXBC_CACHE`, sinon tout est déjà compilé
 - `SPURS_JOB_CONSTCHECK=1` : vérifie après chaque job que les masques que `lift_jobs.py` a figés n'ont pas changé
 - **F11** : enregistre une seconde de chronologie avec `PS3_FTRACE=1000000:1:<fichier>` (chaque job y figure)
 - `PS3_FTRACE=88:1:<fichier>` puis `tools/ftrace_report.py` du toolkit : qui attend qui, image par image

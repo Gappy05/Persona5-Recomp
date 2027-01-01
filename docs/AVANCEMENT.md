@@ -9,6 +9,7 @@ Machine de test : Ryzen 5 5500, RX 7600, 16 Go, Windows 11.
 - Clavier : flèches, Z = croix, X = rond, A = carré, S = triangle, Entrée = Start
 - 35 jobs SPU recompilés en natif, exécutés sur plusieurs fils
 - Début du jeu jouable jusqu'à Yongen-Jaya, manette PS4 et clavier
+- Sauvegarder, quitter et recharger sa partie ; le menu affiche la bonne date, le nom et le temps de jeu
 - Démarrage direct au menu, cache de shaders préparé au lancement
 
 ## Performance au menu
@@ -36,8 +37,20 @@ Moyennes sur 5 s, même parcours.
 | v24 | 60–74 | 44–61 au plus chargé, 80 au calme |
 | v31 | 68–89 | 54–56 au plus chargé, 67–89 ailleurs, 120 dans les coins vides |
 
-Le quai est au plus bas quand la foule sort du train. Le premier passage devant un nouveau décor peut encore
-bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
+Le quai est au plus bas quand la foule sort du train.
+
+## Gels au premier passage
+
+Un nouveau décor demande des dizaines de shaders d'un coup. Ils étaient compilés un par un ; ils le sont maintenant
+en parallèle, puis gardés dans `shaders`. Mesuré avec un dossier de shaders vide (Ryzen 7 9700X, RTX 5060 Ti) :
+
+| Moment | Avant | Après |
+|---|---|---|
+| Écran-titre, 55 shaders | 1,0 à 1,25 s | 0,24 à 0,28 s |
+| Arrivée sur le quai de Yongen-Jaya, 71 shaders | 1,9 à 2,0 s | 0,43 s |
+
+Il reste au démarrage une attente qui varie de 0 à plusieurs secondes, sans aucun shader à compiler : le jeu lit
+ses données. Vue sur un SSD externe en USB, avant et après ce changement.
 
 ## En cours
 
@@ -48,5 +61,6 @@ bloquer 0,1 à 0,6 s : le shader est compilé, puis gardé dans `shaders`.
 ## Reste à faire
 
 - Avancer plus loin dans l'histoire et corriger ce qui apparaît
-- Fonctions système sans implémentation : `cellSail`, polices, clavier japonais (`cellImeJp`), en ligne
+- Fonctions système sans implémentation : `cellSail`, polices, clavier japonais (`cellImeJp`, 7 fonctions appelées à la saisie
+  du nom), conversions `UTF8toSJIS` et `SJIStoUCS2` au même endroit, en ligne
 - Traduction française (fichier `mod.cpk`) une fois le jeu jouable

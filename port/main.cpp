@@ -266,6 +266,7 @@ static DWORD WINAPI frame_clock(LPVOID)
     unsigned  last_flip = 0;
     FrameClockMs clock;
     ULONGLONG next_tick = clock.now();
+    unsigned  fired_total = 0;
 
     for (;;) {
         /* Wait on the FIFO kick event, not a flat Sleep(4): the runtime
@@ -292,7 +293,7 @@ static DWORD WINAPI frame_clock(LPVOID)
              * labels the game's per-frame logic blocks on, so it has to keep
              * advancing at 60 Hz even while present() throttles. */
             if (rsx_ok) cellGcm_rsx_process_fifo();
-            next_tick += 16;             /* ~60 Hz */
+            next_tick += fired_total++ % 3 ? 17 : 16;   /* 60 Hz: 50 ms every three ticks */
             fired++;
         }
         if (fired >= 240) next_tick = now;   /* fell too far behind -- resync */

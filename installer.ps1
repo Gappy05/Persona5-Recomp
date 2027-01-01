@@ -134,5 +134,6 @@ Invoke-Outil ninja @('-C', $Build, '-j', "$Taches")
 Write-Etape '6/6 Assemblage'
 Copy-Item "$Build\MyGameRecomp.exe" "$Jeu\Persona5Recomp.exe"
 Copy-Item "$PSScriptRoot\lanceur\LANCER.bat" $Jeu
+if (-not (Test-Path "$Jeu\REGLAGES.txt")) { Copy-Item "$PSScriptRoot\lanceur\REGLAGES.txt" $Jeu }   # garde ceux du joueur
 foreach ($dll in 'avcodec-*.dll', 'avutil-*.dll', 'swresample-*.dll') { Copy-Item "$Ffmpeg\bin\$dll" $Jeu }
 Write-Host "`nTerminé. Lancez : $Jeu\LANCER.bat" -ForegroundColor Green

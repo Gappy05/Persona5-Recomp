@@ -44,6 +44,8 @@ Pour jouer, ouvrez `travail\jeu\LANCER.bat`. Au premier lancement, le jeu instal
 
 L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : attendez-vous à des bugs, et gardez plusieurs sauvegardes.
 
+Le jeu est bloqué à 30 FPS, comme sur PS3 : sa vitesse dépend du nombre d'images. Le tableau donne les FPS sans ce blocage, pour voir la marge.
+
 | Scène | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
 |---|---|---|
 | Menu principal | 85 à 92 FPS | 94 à 110 FPS |
@@ -63,20 +65,15 @@ La suite est dans [Avancement](docs/AVANCEMENT.md).
 | L2, R2 | 1, 2 |
 | Start, Select | Entrée, Tab |
 
-**F3** affiche ou cache les FPS. **Échap ferme le jeu tout de suite**, sans confirmation.
+**F3** affiche ou cache les FPS. **Échap** deux fois de suite ferme le jeu, sans sauvegarder.
 
 Le clavier marche aussi quand une manette est branchée. Les manettes Xbox sont reconnues. Avec la version compilée par `installer.ps1`, une manette PS4 ou PS5 doit passer par un outil comme DS4Windows.
 
 ## Réglages
 
-Ajoutez ces lignes dans `LANCER.bat`, sous `set "PS3_VERBOSE=0"` :
+Ouvrez `REGLAGES.txt`, à côté de `LANCER.bat` : plein écran, résolution jusqu'à la 4K, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
 
-| Ligne | Effet |
-|---|---|
-| `set "RSX_DISPLAY=borderless"` | plein écran sans bordure |
-| `set "RSX_SCALE=2"` | double la résolution du rendu |
-| `set "P5_AUTOBOOT=0"` | garde les logos et l'intro au démarrage |
-| `set "P5_OVERLAY=0"` | cache les FPS au démarrage |
+Les autres variables, pour les développeurs, sont dans [Déboguer](docs/DEBOGUER.md).
 
 ## Sauvegardes
 
