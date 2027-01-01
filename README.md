@@ -28,9 +28,22 @@ Il vous faut :
 - Windows 10 ou 11 en 64 bits, avec un processeur AVX2 et une carte graphique Direct3D 12
 - 40 Go libres, en plus de l'ISO
 - l'ISO **déchiffrée** de votre disque
-- [Git](https://git-scm.com/download/win) et [Python 3.10 ou plus récent](https://www.python.org/downloads/)
 
-Ouvrez PowerShell et lancez, avec le chemin de votre ISO :
+1. Téléchargez `Persona5Recomp-...-Windows-x64.zip` dans les [versions](https://github.com/Gappy05/Persona5-Recomp/releases).
+2. Décompressez-le dans un dossier au chemin court, par exemple `D:\P5`.
+3. Ouvrez `Persona5Recomp-Launcher.exe`, cliquez sur **Installer** et choisissez votre ISO.
+4. Une fois l'installation finie, cliquez sur **Jouer**.
+
+Le programme n'est pas signé : Windows peut demander de confirmer, avec « Informations complémentaires » puis « Exécuter quand même ».
+
+Le jeu est compilé sur votre PC, à partir de votre disque : comptez de 15 minutes à plus d'une heure. Les outils (environ 1 Go) sont téléchargés tout seuls. Rien n'est installé dans Windows, tout reste dans le dossier `travail`. En cas de coupure, recommencez l'étape 3 : l'installation reprend.
+
+Au premier lancement, le jeu installe ses données (4,7 Go) : l'écran peut rester noir quelques minutes.
+
+<details>
+<summary>Sans le lanceur, depuis le dépôt</summary>
+
+Il faut aussi [Git](https://git-scm.com/download/win).
 
 ```powershell
 git clone https://github.com/Gappy05/Persona5-Recomp
@@ -38,9 +51,9 @@ cd Persona5-Recomp
 powershell -ExecutionPolicy Bypass -File installer.ps1 -Iso "D:\Persona 5.iso"
 ```
 
-Le script télécharge ses outils, extrait le disque et compile le jeu. Rien n'est installé dans Windows, tout reste dans le dossier `travail`. En cas de coupure, relancez la même commande.
+Pour jouer, ouvrez `travail\jeu\LANCER.bat`.
 
-Pour jouer, ouvrez `travail\jeu\LANCER.bat`. Au premier lancement, le jeu installe ses données (4,7 Go) : l'écran peut rester noir quelques minutes.
+</details>
 
 ## Où en est le jeu
 
@@ -73,7 +86,7 @@ Le clavier marche aussi quand une manette est branchée. Les manettes Xbox sont 
 
 ## Réglages
 
-Ouvrez `REGLAGES.txt`, à côté de `LANCER.bat` : plein écran, résolution jusqu'à la 4K, 30 ou 60 FPS, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
+Le lanceur règle l'essentiel. Le reste est dans `travail\jeu\REGLAGES.txt` : plein écran, résolution jusqu'à la 4K, 30 ou 60 FPS, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
 
 Les autres variables, pour les développeurs, sont dans [Déboguer](docs/DEBOGUER.md).
 
@@ -84,11 +97,12 @@ Elles sont dans `travail\jeu\hdd0\home\00000001\savedata`. Copiez ce dossier ava
 ## Ça ne marche pas
 
 - **L'ISO est refusée :** elle est sans doute encore chiffrée. Il faut la déchiffrer avec la clé de votre disque.
-- **L'installation s'arrête :** relancez la même commande.
+- **L'installation s'arrête :** relancez-la, elle reprend.
 - **Le jeu plante :** ouvrez une [issue](https://github.com/Gappy05/Persona5-Recomp/issues) avec votre carte graphique, l'endroit du plantage et les fichiers du dossier `travail\jeu\logs`. N'envoyez aucun fichier du jeu.
 
 ## Participer
 
+- [Reprendre le projet de A à Z](docs/REPRISE.md)
 - [Reconstruire le projet à la main](docs/RECONSTRUIRE.md), sous Windows ou Linux
 - [Déboguer, outils et pièges connus](docs/DEBOGUER.md)
 

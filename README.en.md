@@ -29,9 +29,22 @@ You need:
 - Windows 10 or 11, 64-bit, with an AVX2 processor and a Direct3D 12 graphics card
 - 40 GB of free space, on top of the ISO
 - a **decrypted** ISO of your disc
-- [Git](https://git-scm.com/download/win) and [Python 3.10 or newer](https://www.python.org/downloads/)
 
-Open PowerShell and run this, with the path to your own ISO:
+1. Download `Persona5Recomp-...-Windows-x64.zip` from the [releases](https://github.com/Gappy05/Persona5-Recomp/releases).
+2. Unzip it into a folder with a short path, such as `D:\P5`.
+3. Open `Persona5Recomp-Launcher.exe`, click **Install** and choose your ISO.
+4. When it is done, click **Play**.
+
+The program is not signed, so Windows may ask you to confirm: "More info", then "Run anyway".
+
+The game is compiled on your PC from your own disc: allow 15 minutes to over an hour. The tools (about 1 GB) are downloaded for you. Nothing is installed into Windows, everything stays in the `travail` folder. If it gets interrupted, do step 3 again: it resumes.
+
+On first launch the game installs its data (4.7 GB): the screen can stay black for a few minutes.
+
+<details>
+<summary>Without the launcher, from the repository</summary>
+
+You also need [Git](https://git-scm.com/download/win).
 
 ```powershell
 git clone https://github.com/Gappy05/Persona5-Recomp
@@ -39,9 +52,9 @@ cd Persona5-Recomp
 powershell -ExecutionPolicy Bypass -File installer.ps1 -Iso "D:\Persona 5.iso"
 ```
 
-The script downloads its tools, extracts the disc and builds the game. Its messages are in French for now. Nothing is installed into Windows, everything stays in the `travail` folder. If it gets interrupted, run the same command again.
+To play, open `travail\jeu\LANCER.bat`.
 
-To play, open `travail\jeu\LANCER.bat`. On first launch the game installs its data (4.7 GB): the screen can stay black for a few minutes.
+</details>
 
 ## Where the game stands
 
@@ -72,7 +85,7 @@ The keyboard still works with a pad plugged in. Xbox pads are recognised. With t
 
 ## Settings
 
-Open `REGLAGES.txt`, next to `LANCER.bat`. One option per line:
+The launcher covers the main ones. They are all in `travail\jeu\REGLAGES.txt`, one option per line:
 
 | Line | Effect |
 |---|---|
@@ -95,7 +108,7 @@ Not supported yet, and not tested. The build is a Windows program: running it th
 ## Something is wrong
 
 - **The ISO is refused:** it is probably still encrypted. It has to be decrypted with your disc's key.
-- **The installer stops:** run the same command again.
+- **The installer stops:** run it again, it resumes.
 - **The game crashes:** open an [issue](https://github.com/Gappy05/Persona5-Recomp/issues) with your graphics card, where it crashed and the files from `travail\jeu\logs`. English is fine. Do not send any game file.
 
 ## Credits and licence
