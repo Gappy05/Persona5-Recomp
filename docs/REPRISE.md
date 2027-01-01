@@ -70,7 +70,7 @@ démarrage. Ses optimisations SPU sont à revoir une par une.
 ## Sortir une version
 
 1. Mettre à jour `docs/NOTES_VERSION.md`.
-2. `git tag v0.1.0-beta.2 && git push origin v0.1.0-beta.2`
+2. Onglet **Actions**, **Release**, **Run workflow**, avec le nom de la version, par exemple `v0.1.0-beta.2`.
 3. GitHub fabrique le zip, essaie l'installateur sous Windows et publie une pre-release.
 
 Ne jamais publier l'exe du jeu : il contient le code de Persona 5 traduit. Le zip ne contient que nos outils.

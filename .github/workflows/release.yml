@@ -1,14 +1,21 @@
 # Une étiquette v* fabrique la version à télécharger, l'essaie sous Windows, puis la publie en bêta (pre-release).
-# Un essai sans publier : onglet Actions > Release > Run workflow.
+# Sans étiquette : onglet Actions > Release > Run workflow. Avec un nom de version, elle est publiée et étiquetée ;
+# sans nom, c'est un simple essai.
 name: Release
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: Version à publier, par exemple v0.1.0-beta.2 (vide = essai)
+        default: ''
   pull_request:
     paths: [installer.ps1, 'lanceur/**', 'outils/**', .github/workflows/release.yml]
 permissions:
   contents: read
+env:
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
 jobs:
   fabriquer:
     runs-on: ubuntu-latest
@@ -17,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -q && sudo apt-get install -yq gcc-mingw-w64-x86-64
       - run: python3 outils/verifier_depot.py
-      - run: python3 outils/faire_release.py "${{ github.ref_type == 'tag' && github.ref_name || 'essai' }}" sortie
+      - run: python3 outils/faire_release.py "${VERSION:-essai}" sortie
       - uses: actions/upload-artifact@v4
         with: { name: release, path: sortie/*.zip }
   essayer:
@@ -40,7 +47,7 @@ jobs:
           if ($p.ExitCode -eq 0) { 'un faux ISO est accepté'; exit 1 }
           exit 0
   publier:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.version
     needs: essayer
     runs-on: ubuntu-latest
     permissions:
@@ -51,4 +58,4 @@ jobs:
         with: { name: release, path: zip }
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" zip/*.zip --prerelease --title "$GITHUB_REF_NAME" --notes-file docs/NOTES_VERSION.md
+        run: gh release create "$VERSION" zip/*.zip --target "$GITHUB_SHA" --prerelease --title "$VERSION" --notes-file docs/NOTES_VERSION.md
