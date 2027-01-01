@@ -1,4 +1,4 @@
-/* On-screen FPS + pipeline loading, F3 to toggle, P5_OVERLAY=0 to start hidden.
+/* On-screen FPS + pipeline loading, F3 or the F1 menu to toggle, P5_OVERLAY=0 to start hidden.
  * Text is drawn as solid rectangles with ClearRenderTargetView: no shader, no
  * pipeline, no state of its own. */
 #ifdef _WIN32
@@ -19,6 +19,7 @@ extern unsigned long long g_jq_jobs, g_jq_ns;
 }
 #include "rsx_warmup.h"
 #include "rsx_hud.h"
+#include "menu.h"
 
 static D3D12_RECT s_r[8192];
 static int text(int n, int x, int y, int k, const char* s, int w, int h)
@@ -48,11 +49,10 @@ static void fill(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE rt, c
 
 void p5_cadence_wait(void);   /* cadence.cpp */
 
-static void draw(const rsx_overlay_frame* f, void*)
+static void hud(const rsx_overlay_frame* f)
 {
-    p5_cadence_wait();   /* called for every frame shown, F3 or not */
-    static int on = -1, was = 0;
-    if (on < 0) { const char* e = getenv("P5_OVERLAY"); on = !(e && *e == '0'); }
+    int& on = g_p5_hud;
+    static int was = 0;
     const int key = (GetAsyncKeyState(VK_F3) & 0x8000) != 0;
     if (key && !was) on = !on;
     was = key;
@@ -92,6 +92,15 @@ static void draw(const rsx_overlay_frame* f, void*)
         const int wn = text(0, x0, y0 - 10 * K, K, wt, W, H);
         fill(wl, wr, cw, wn, s_r);
     }
+    /* Said for the first seconds only. */
+    static const ULONGLONG shown = GetTickCount64();
+    if (GetTickCount64() - shown < 12000) {
+        const int K = f->height >= 1000 ? 3 : 2;
+        const float cw[4] = { 1, 1, 1, 1 };
+        const int n = text(0, 6 * K, (int)f->height - 14 * K, K, p5_menu_french() ? "F1 : REGLAGES" : "F1: SETTINGS", (int)f->width, (int)f->height);
+        D3D12_CPU_DESCRIPTOR_HANDLE rh; rh.ptr = (SIZE_T)f->target;
+        fill((ID3D12GraphicsCommandList*)f->list, rh, cw, n, s_r);
+    }
     if (!on) return;
 
     ID3D12GraphicsCommandList* l = (ID3D12GraphicsCommandList*)f->list;
@@ -129,6 +138,12 @@ static void draw(const rsx_overlay_frame* f, void*)
         }
         if (n) fill(l, rt, white, n, s_r);
     }
+}
+static void draw(const rsx_overlay_frame* f, void*)
+{
+    p5_cadence_wait();   /* called for every frame shown */
+    hud(f);
+    p5_menu_draw(f);
 }
 struct p5_overlay_init { p5_overlay_init() { rsx_overlay_set(draw, 0); } };
 static p5_overlay_init s_init;

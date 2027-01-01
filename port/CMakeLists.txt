@@ -184,6 +184,7 @@ add_executable(${PROJECT_NAME}
     crash_report.c
     rig.c
     overlay.cpp
+    menu.cpp
     autoboot.c
     cadence.cpp
     portraits.cpp

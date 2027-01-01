@@ -8,6 +8,8 @@
 | `REGLAGES.txt` | les réglages du joueur, lus par `LANCER.bat`. Ils passent **avant** une variable définie dans le terminal : pour un test, modifiez ou retirez le fichier |
 | `P5_AUTOBOOT=0` | désactive le démarrage direct au menu |
 | `P5_OVERLAY=0` | démarre sans l'overlay (F3 le remet) |
+| `P5_MENU_KEYS="60:F 62:d 64:r"` | touches du menu F1 (`port/menu.cpp`), en secondes depuis la première image : `F` ouvre ou ferme, `u d l r` directions, `o` valider, `b` retour |
+| `PAD_GENERIC=0` | n'essaie pas de disposition courante sur une manette inconnue |
 | `P5_PROF=<fichier>` | profil de tous les fils, 8 s après l'arrivée au menu |
 | `P5_CRASH_FILE=<fichier>` | adresse et pile en cas de plantage |
 | `PAD_FILE=<fichier>` | appuie sur la touche écrite dans le fichier (`0x4000` = croix, `0x0008` = Start, `0x0040` = bas) |

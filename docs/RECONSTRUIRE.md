@@ -7,7 +7,8 @@ Dans la suite, `$W` est le dossier de travail.
 avec WinLibs (GCC 16.2, clang 23.1.3, en-têtes MinGW-w64 14) et `outils/mingw-natif.cmake`. Différences :
 
 - `DirectX-Headers` n'est pas nécessaire, les en-têtes D3D12 de MinGW-w64 14 suffisent ;
-- SDL3 et zlib ne sont pas inclus : manettes XInput (Xbox) seulement, pas de captures compressées ;
+- SDL3 est le paquet officiel, avec `SDL3.dll` et `gamecontrollerdb.txt` à côté de l'exe ;
+- zlib n'est pas inclus : pas de captures compressées ;
 - FFmpeg est chargé à l'exécution (`PS3RECOMP_FFMPEG_RUNTIME`).
 
 ## 1. Ce qu'il faut

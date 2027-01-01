@@ -17,6 +17,10 @@
   <a href="#ça-ne-marche-pas">Ça ne marche pas</a>
 </p>
 
+<p align="center">
+  <a href="https://recomplauncher.com/game/persona5-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Disponible sur RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
 Le code PS3 du jeu est converti en C++, puis compilé pour Windows. Le rendu passe par Direct3D 12.
 
 Le jeu n'est pas fourni : il vous faut votre propre disque européen (`BLES02247`). Les autres versions ne sont pas prises en charge.
@@ -33,6 +37,8 @@ Il vous faut :
 2. Décompressez-le dans un dossier au chemin court, par exemple `D:\P5`.
 3. Ouvrez `Persona5Recomp-Launcher.exe`, cliquez sur **Installer** et choisissez votre ISO.
 4. Une fois l'installation finie, cliquez sur **Jouer**.
+
+Le jeu se trouve aussi sur [RecompLauncher](https://recomplauncher.com/game/persona5-recomp), qui le télécharge et le tient à jour.
 
 Le programme n'est pas signé : Windows peut demander de confirmer, avec « Informations complémentaires » puis « Exécuter quand même ».
 
@@ -59,7 +65,7 @@ Pour jouer, ouvrez `travail\jeu\LANCER.bat`.
 
 L'intro, les menus et le début du jeu tournent. Personne ne l'a encore fini : attendez-vous à des bugs, et gardez plusieurs sauvegardes.
 
-Le jeu tourne à 60 FPS, à la vitesse de la PS3. Si votre PC ne tient pas 60 FPS, le jeu ralentit : mettez alors `P5_FPS=30` dans `REGLAGES.txt`. Le tableau donne les FPS sans limite, pour voir la marge.
+Le jeu tourne à 60 FPS, à la vitesse de la PS3. Si votre PC ne tient pas 60 FPS, le jeu ralentit : choisissez alors 30 dans le menu F1, puis relancez le jeu. Le tableau donne les FPS sans limite, pour voir la marge.
 
 | Scène | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
 |---|---|---|
@@ -80,13 +86,20 @@ La suite est dans [Avancement](docs/AVANCEMENT.md).
 | L2, R2 | 1, 2 |
 | Start, Select | Entrée, Tab |
 
-**F3** affiche ou cache les FPS. **Échap** deux fois de suite ferme le jeu, sans sauvegarder.
+| Touche | Effet |
+|---|---|
+| F1, ou L3 + R3 à la manette | menu des réglages |
+| F3 | affiche ou cache les FPS |
+| F11 | plein écran ou fenêtre |
+| Échap deux fois de suite | ferme le jeu, sans sauvegarder |
 
-Le clavier marche aussi quand une manette est branchée. Les manettes Xbox sont reconnues. Avec la version compilée par `installer.ps1`, une manette PS4 ou PS5 doit passer par un outil comme DS4Windows.
+Le jeu lit les manettes Xbox, PlayStation et Switch, et la plupart des autres, en USB ou en Bluetooth. Le clavier marche toujours à côté. Fermez DS4Windows s'il tourne : il n'est plus nécessaire.
+
+Une manette inconnue reçoit une disposition courante, qui peut être fausse. Dans ce cas, ajoutez sa ligne à `travail\jeu\gamecontrollerdb.txt`, ou ouvrez une issue avec le nom de la manette, affiché en bas du menu F1.
 
 ## Réglages
 
-Le lanceur règle l'essentiel. Le reste est dans `travail\jeu\REGLAGES.txt` : plein écran, résolution jusqu'à la 4K, 30 ou 60 FPS, compteur de FPS, logos au démarrage. Une option par ligne, avec les valeurs possibles juste au-dessus. Relancer l'installateur ne touche pas à vos réglages.
+Appuyez sur **F1** pendant le jeu : résolution jusqu'à la 4K, plein écran, 30 ou 60 FPS, synchro verticale, lissage des contours, volume, vibrations, compteur de FPS, logos au démarrage. Les choix sont gardés dans `travail\jeu\REGLAGES.txt`. Seuls les FPS et les logos attendent le prochain lancement. Relancer l'installateur ne touche pas à vos réglages.
 
 Les autres variables, pour les développeurs, sont dans [Déboguer](docs/DEBOGUER.md).
 
@@ -114,6 +127,7 @@ Le code du port est dans `port/`, les corrections du toolkit dans `patches/`.
 - [chenetulipe](https://github.com/chenetulipe) : compilation Windows et installateur
 - Claude (Anthropic) : code et corrections
 - [ps3recomp-ce](https://github.com/dysasm/ps3recomp-ce) : toolkit de recompilation, licence MIT, Copyright (c) 2026 Ned Heller / sp00nznet and the ps3recomp-ce Contributors
+- [SDL](https://github.com/libsdl-org/SDL) et [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) : manettes, licence zlib
 - [Persona2-PSP-Recomp](https://github.com/Saumayd/Persona2-PSP-Recomp) : inspiration pour la présentation
 
 Le code de ce dépôt est sous [licence MIT](LICENSE). Persona 5 et sa jaquette appartiennent à ATLUS et SEGA. Ce projet n'est lié ni à l'un ni à l'autre.

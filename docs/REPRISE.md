@@ -60,8 +60,7 @@ essayer en `P5_FPS=30` : une énigme du 2e palais et des ascenseurs du 5e.
 
 1. Baisses de FPS des premières minutes (35 à 50) : sans doute la préparation des shaders, pas confirmé.
 2. Finir le premier palais, puis avancer dans l'histoire.
-3. Manettes PS4 et PS5 dans la version de l'installateur : il y manque SDL3.
-4. Linux et Steam Deck, d'abord par Proton.
+3. Linux et Steam Deck, d'abord par Proton.
 
 **Ne pas repartir de la branche `v32-a-tester`** : la v33, sans doute issue d'elle, exécutait mal un job audio et plantait au
 démarrage. Ses optimisations SPU sont à revoir une par une.

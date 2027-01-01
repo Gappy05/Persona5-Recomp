@@ -18,6 +18,10 @@
   <a href="#something-is-wrong">Something is wrong</a>
 </p>
 
+<p align="center">
+  <a href="https://recomplauncher.com/game/persona5-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+</p>
+
 The game's PS3 code is converted to C++, then compiled for Windows. Graphics go through Direct3D 12.
 
 The game is not included: you need your own European disc (`BLES02247`). Other versions are not supported.
@@ -34,6 +38,8 @@ You need:
 2. Unzip it into a folder with a short path, such as `D:\P5`.
 3. Open `Persona5Recomp-Launcher.exe`, click **Install** and choose your ISO.
 4. When it is done, click **Play**.
+
+The game is also on [RecompLauncher](https://recomplauncher.com/game/persona5-recomp), which downloads it and keeps it up to date.
 
 The program is not signed, so Windows may ask you to confirm: "More info", then "Run anyway".
 
@@ -60,7 +66,7 @@ To play, open `travail\jeu\LANCER.bat`.
 
 The intro, the menus and the beginning of the game work. Nobody has finished it yet: expect bugs, and keep several saves.
 
-The game runs at 60 FPS, at the PS3's speed. If your PC cannot hold 60 FPS the game slows down: set `P5_FPS=30` in `REGLAGES.txt`. The table shows the frame rate without a limit.
+The game runs at 60 FPS, at the PS3's speed. If your PC cannot hold 60 FPS the game slows down: choose 30 in the F1 menu, then restart. The table shows the frame rate without a limit.
 
 | Scene | Ryzen 5 5500, RX 7600 | Ryzen 7 9700X, RTX 5060 Ti |
 |---|---|---|
@@ -79,20 +85,31 @@ The game runs at 60 FPS, at the PS3's speed. If your PC cannot hold 60 FPS the g
 | L2, R2 | 1, 2 |
 | Start, Select | Enter, Tab |
 
-**F3** shows or hides the FPS counter. **Escape** twice in a row closes the game, without saving.
+| Key | Effect |
+|---|---|
+| F1, or L3 + R3 on a pad | settings menu |
+| F3 | shows or hides the FPS counter |
+| F11 | full screen or window |
+| Escape twice in a row | closes the game, without saving |
 
-The keyboard still works with a pad plugged in. Xbox pads are recognised. With the version built by `installer.ps1`, a PS4 or PS5 pad needs a tool such as DS4Windows.
+The game reads Xbox, PlayStation and Switch pads, and most others, over USB or Bluetooth. The keyboard always works beside them. Close DS4Windows if it is running: it is no longer needed.
+
+An unknown pad is given a common layout, which may be wrong. If so, add its line to `travail\jeu\gamecontrollerdb.txt`, or open an issue with the pad's name, shown at the bottom of the F1 menu.
 
 ## Settings
 
-The launcher covers the main ones. They are all in `travail\jeu\REGLAGES.txt`, one option per line:
+Press **F1** while playing. The choices are kept in `travail\jeu\REGLAGES.txt`, one per line. Only the frame rate and the logos wait for the next start.
 
 | Line | Effect |
 |---|---|
 | `RSX_DISPLAY=windowed` | `windowed`, or `borderless` for full screen |
 | `RSX_SCALE=1` | resolution: `1` is 720p, `1.5` is 1080p, `2` is 1440p, `3` is 4K |
 | `P5_FPS=60` | `60`, or `30` as on PS3; the game speed is the same |
-| `P5_OVERLAY=1` | FPS counter at start: `1` or `0` |
+| `RSX_VSYNC=1` | v-sync: `1` or `0` |
+| `RSX_AA=0` | edge smoothing: `0` or `fxaa` |
+| `P5_VOLUME=100` | volume, from `0` to `100` |
+| `P5_VIBRATION=1` | pad rumble: `1` or `0` |
+| `P5_OVERLAY=1` | FPS counter: `1` or `0` |
 | `P5_AUTOBOOT=1` | `1` goes straight to the menu, `0` shows the logos and the intro |
 
 Running the installer again keeps your settings.
