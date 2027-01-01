@@ -199,6 +199,87 @@ index 083ab621..45700d63 100644
      /* PAD_FILE=<path> -- closed-loop input. Each poll, if the file holds a
       * button mask (same encoding as PAD_SCRIPT), press it for a fixed number
       * of positive guest reports and empty the file on admission. A driver
+diff --git a/libs/spurs/cellFiber.c b/libs/spurs/cellFiber.c
+index 2167d5df..ae1c6769 100644
+--- a/libs/spurs/cellFiber.c
++++ b/libs/spurs/cellFiber.c
+@@ -88,6 +88,7 @@ struct Fiber {
+     int     signal_pending;      /* a SendSignal arrived before the WaitSignal */
+     u32     join_ea;             /* F_WAIT_JOIN: the fiber waited for */
+     s32     status;
++    int     off_stack;           /* F_DONE and RunFibers has left its host stack for good */
+ #ifdef _WIN32
+     void*   host_fiber;
+ #elif PS3RECOMP_FIBER_HOST_AARCH64
+@@ -274,6 +275,17 @@ static void host_yield(Fiber* f)
+ }
+ #endif
+ 
++/* Forgets an ended fiber: its guest address may name a new one from now on. RunFibers may still be on its way off the
++ * host stack; the fiber then only loses its address here, and RunFibers frees it. The lock is held. */
++static void fiber_release_locked(Fiber* f)
++{
++    f->ea = 0;                   /* no guest fiber has address 0 */
++    if (!f->off_stack) return;
++    for (Fiber** pf = &s_fibers; *pf; pf = &(*pf)->next)
++        if (*pf == f) { *pf = f->next; break; }
++    free(f);
++}
++
+ /* The fiber has ended with `status`: record it and make the fibers that joined it runnable. The lock is held. */
+ static void fiber_finish_locked(Fiber* f, s32 status)
+ {
+@@ -430,12 +442,14 @@ s32 cellFiberPpuCreateFiber(CellFiberPpuScheduler* scheduler, CellFiberPpu* fibe
+ 
+     LOCK();
+     Sched* s = find_sched(sched_ea);
++    Fiber* old = find_fiber(fiber_ea);
+     s32 rc = CELL_OK;
+     if (!s) {
+         rc = (s32)CELL_FIBER_ERROR_INVAL;
+-    } else if (find_fiber(fiber_ea)) {
++    } else if (old && old->state != F_DONE) {
+         rc = (s32)CELL_FIBER_ERROR_STAT;
+     } else {
++        if (old) fiber_release_locked(old);      /* ended and never joined; the title reuses its memory */
+         f->sched = s;
+         f->seq   = s_seq++;
+         f->next  = s_fibers;
+@@ -484,8 +498,11 @@ s32 cellFiberPpuRunFibers(CellFiberPpuScheduler* scheduler)
+         t_cur        = NULL;
+ 
+         LOCK();
+-        if (f->state == F_DONE)
++        if (f->state == F_DONE) {
+             host_destroy(f);     /* off its stack now; the Fiber stays for JoinFiber's status */
++            f->off_stack = 1;
++            if (!f->ea) fiber_release_locked(f);     /* joined already */
++        }
+     }
+     s->running = 0;
+     UNLOCK();
+@@ -557,7 +574,8 @@ CellFiberPpu* cellFiberPpuSelf(void)
+     return (CellFiberPpu*)(uintptr_t)(f ? f->ea : 0);
+ }
+ 
+-/* Waits for the fiber to end and returns its exit status. Called from a fiber it hands control back to RunFibers
++/* Waits for the fiber to end, returns its exit status and releases it: the title frees the CellFiberPpu next, and its
++ * allocator may hand the same address to the next CreateFiber. Called from a fiber it hands control back to RunFibers
+  * meanwhile (blocking the host thread would stop the scheduler that has to run the fiber waited for); from any other
+  * thread it blocks. */
+ s32 cellFiberPpuJoinFiber(CellFiberPpu* fiber, s32* status)
+@@ -581,7 +599,10 @@ s32 cellFiberPpuJoinFiber(CellFiberPpu* fiber, s32* status)
+         WAIT();
+     s32 rc = CELL_OK;
+     if (!f) rc = (s32)CELL_FIBER_ERROR_INVAL;      /* the scheduler was finalized under the join */
+-    else if (status) vm_write32((u32)(uintptr_t)status, (u32)f->status);
++    else {
++        if (status) vm_write32((u32)(uintptr_t)status, (u32)f->status);
++        fiber_release_locked(f);
++    }
+     UNLOCK();
+     return rc;
+ }
 diff --git a/libs/spurs/cellSpursJq.c b/libs/spurs/cellSpursJq.c
 index bf978009..9a239bff 100644
 --- a/libs/spurs/cellSpursJq.c
@@ -3064,6 +3145,82 @@ index c37e47c7..359004ac 100644
              if (!t_timer)
                  t_timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                                   TIMER_ALL_ACCESS);
+diff --git a/tests/fiber_switch/main.c b/tests/fiber_switch/main.c
+index 35a92186..2e60dc26 100644
+--- a/tests/fiber_switch/main.c
++++ b/tests/fiber_switch/main.c
+@@ -16,6 +16,8 @@
+  *      status; Exit ends a fiber on the spot; Yield goes behind the fibers of the same priority; Self.
+  *   4. A signal sent from another host thread wakes a scheduler that had nothing left to run (POSIX only).
+  *   5. The error codes, and Finalize while the scheduler runs.
++ *   6. A new fiber at the guest address of one that has ended, joined or not: a title frees the CellFiberPpu after the
++ *      join and its allocator hands the address out again.
+  *
+  * The guest entry is a host function: the PPU thread trampoline is a stub that finds it by the descriptor address in
+  * ctx->cia and puts its result in r3, as the real trampoline does for lifted code.
+@@ -79,7 +81,7 @@ PPU_THREAD_LOCAL ppu_context* g_active_ctx;
+ 
+ typedef int32_t (*guest_fn)(uint64_t arg);
+ #define ENTRY_BASE 0x1000u
+-#define MAX_ENTRIES 16
++#define MAX_ENTRIES 24
+ static guest_fn g_entries[MAX_ENTRIES];
+ 
+ static uint32_t register_entry(guest_fn fn)
+@@ -439,6 +441,45 @@ static void case_errors(void)
+     printf("[case errors] ok\n");
+ }
+ 
++/* ---------------------------------------------------------------------------
++ * Case 6: the guest address of an ended fiber is free again
++ * -----------------------------------------------------------------------*/
++static int32_t reuse_entry(uint64_t arg) { return (int32_t)arg; }
++
++/* A parent fiber creates, joins and re-creates its child, as a title does from its update loop. */
++static CellFiberPpuScheduler* g_reuse_sched;
++static uint32_t g_reuse_ea, g_reuse_stk, g_reuse_opd;
++static int32_t reuse_parent_entry(uint64_t arg)
++{
++    CellFiberPpu* f = (CellFiberPpu*)(uintptr_t)g_reuse_ea;
++    for (uint32_t i = 0; i < 100; i++) {
++        CHECK_RC(cellFiberPpuCreateFiber(g_reuse_sched, f, g_reuse_opd, i, 1, (void*)(uintptr_t)g_reuse_stk, STACK_SIZE, NULL), CELL_OK);
++        CHECK(join_status((fiber_ref){ g_reuse_ea, g_reuse_stk }) == (int32_t)i);
++    }
++    return (int32_t)arg;
++}
++
++static void case_address_reuse(void)
++{
++    g_reuse_sched = new_scheduler();
++    g_reuse_ea    = guest_alloc(CELL_FIBER_PPU_SIZE, CELL_FIBER_PPU_ALIGN);
++    g_reuse_stk   = guest_alloc(STACK_SIZE, 16);
++    g_reuse_opd   = register_entry(reuse_entry);
++    CellFiberPpu* f = (CellFiberPpu*)(uintptr_t)g_reuse_ea;
++
++    for (uint32_t i = 0; i < 20; i++) {              /* every other one is never joined */
++        CHECK_RC(cellFiberPpuCreateFiber(g_reuse_sched, f, g_reuse_opd, i, 1, (void*)(uintptr_t)g_reuse_stk, STACK_SIZE, NULL), CELL_OK);
++        CHECK_RC(cellFiberPpuRunFibers(g_reuse_sched), CELL_OK);
++        if (i & 1) CHECK(join_status((fiber_ref){ g_reuse_ea, g_reuse_stk }) == (int32_t)i);
++    }
++    fiber_ref parent = new_fiber(g_reuse_sched, reuse_parent_entry, 7, 1);
++    CHECK_RC(cellFiberPpuRunFibers(g_reuse_sched), CELL_OK);
++    CHECK(join_status(parent) == 7);
++    CHECK_RC(cellFiberPpuJoinFiber(FIBER(parent), NULL), CELL_FIBER_ERROR_INVAL);   /* the join released it */
++    CHECK_RC(cellFiberPpuFinalizeScheduler(g_reuse_sched), CELL_OK);
++    printf("[case address_reuse] ok\n");
++}
++
+ /* ---------------------------------------------------------------------------
+  * main
+  * -----------------------------------------------------------------------*/
+@@ -456,6 +497,7 @@ int main(void)
+     case_signal_from_thread();
+ #endif
+     case_errors();
++    case_address_reuse();
+ 
+     printf("=== RESULT: %s (fails=%d) ===\n", g_fails ? "FAIL" : "PASS", g_fails);
+     return g_fails ? 1 : 0;
 diff --git a/tools/ppu_lifter.py b/tools/ppu_lifter.py
 index f65d81f5..0400193f 100644
 --- a/tools/ppu_lifter.py
