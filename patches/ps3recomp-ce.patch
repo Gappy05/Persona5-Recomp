@@ -921,7 +921,7 @@ index 3a9d2741..768f3187 100644
  s32 cellSaveDataAutoSave(u32 version, const char* dirName,
                            u32 errDialog,
 diff --git a/libs/video/cellGcmSys.c b/libs/video/cellGcmSys.c
-index 5fc16a68..c81c4990 100644
+index 5fc16a68..d6d5f303 100644
 --- a/libs/video/cellGcmSys.c
 +++ b/libs/video/cellGcmSys.c
 @@ -8,6 +8,7 @@
@@ -940,7 +940,18 @@ index 5fc16a68..c81c4990 100644
      const u32 l0 = d & ~127u, l1 = (d + n - 1) & ~127u;
      int reserved = 0;
      for (u32 a = l0; a <= l1 && !reserved; a += 128) reserved = spu_coh_is_reserved(a);
-@@ -1980,6 +1982,7 @@ static u32 s_rcopy_n;
+@@ -1713,6 +1715,10 @@ static void nv3089_blit(void)
+                      s_nv309e.active, 10);
+           }
+       } }
++    /* The draw engine keeps what it drew on the GPU: bring it here first. */
++    if (rsx_draw_engine_enabled())
++        rsx_draw_engine_surface_to_guest(s_nv3089.src_dma != 0xFEED0001u ? RSX_LOCATION_LOCAL : RSX_LOCATION_MAIN,
++                                         s_nv3089.in_off + ((s_nv3089.in_uv >> 16) >> 4) * in_pitch, in_pitch);
+     rsx_backend* copy_backend = rsx_get_backend();
+     if (copy_backend && copy_backend->surface_copy &&
+         s_nv3089.ds_dx == 0x100000u && s_nv3089.dt_dy == 0x100000u &&
+@@ -1980,6 +1986,7 @@ static u32 s_rcopy_n;
  static void nv0039_report_bytes(u32 report_off, u8* out);
  static void gcm_report_copies_flush(void)
  {
@@ -948,7 +959,7 @@ index 5fc16a68..c81c4990 100644
      if (!s_rcopy_n) return;
      rsx_draw_engine_sync_queries();
      for (u32 k = 0; k < s_rcopy_n; k++) {
-@@ -2053,6 +2056,7 @@ static void nv0039_copy(void)
+@@ -2053,6 +2060,7 @@ static void nv0039_copy(void)
              return;
          }
      }
@@ -956,7 +967,7 @@ index 5fc16a68..c81c4990 100644
      for (u32 l = 0; l < lines; l++) {
          const u32 s0 = src + l * in_pitch, d0 = dst + l * out_pitch;
          if (from_report) {
-@@ -2165,6 +2169,7 @@ static void gcm_2d_method(u32 subch, u32 method, u32 data)
+@@ -2165,6 +2173,7 @@ static void gcm_2d_method(u32 subch, u32 method, u32 data)
                  rsx_tiled_write(&s_gcm_mem, RSX_LOCATION_MAIN, at, word, 4);
                  return;
              }
@@ -964,7 +975,7 @@ index 5fc16a68..c81c4990 100644
              vm_write32(base + py * dst_pitch + px * 4, data);
              return;
          }
-@@ -2195,7 +2200,7 @@ static void gcm_2d_method(u32 subch, u32 method, u32 data)
+@@ -2195,7 +2204,7 @@ static void gcm_2d_method(u32 subch, u32 method, u32 data)
          case 0x0400: s_nv3089.in_sz     = data; return;
          case 0x0404: s_nv3089.in_fmt    = data; return;
          case 0x0408: s_nv3089.in_off    = data; return;
@@ -973,7 +984,7 @@ index 5fc16a68..c81c4990 100644
          }
          return;
      }
-@@ -2703,6 +2708,7 @@ static void gcm_fifo_dump_around(u32 getoff)
+@@ -2703,6 +2712,7 @@ static void gcm_fifo_dump_around(u32 getoff)
  
  static void gcm_ref_push_at(u32 v, u32 getoff)
  {
@@ -981,7 +992,7 @@ index 5fc16a68..c81c4990 100644
      { static int _d = -1; if (_d < 0) _d = getenv("GCM_REFLOG") ? 1 : 0;
        if (_d) fprintf(stderr, "[refq] drained fence 0x%X at getoff=%08X\n", v, getoff); }
      u32 t = s_ref_qtail;
-@@ -3231,6 +3237,7 @@ static void gcm_3d_method(rsx_state* st, u32 m, u32 v, int legacy_state_live, u3
+@@ -3231,6 +3241,7 @@ static void gcm_3d_method(rsx_state* st, u32 m, u32 v, int legacy_state_live, u3
      if (m == 0x17C8 && v == 1u) s_zpass_query_open = 1;
      if (m == 0x1A8) s_report_dma = v;
      if (m == 0x1800) {
@@ -989,7 +1000,7 @@ index 5fc16a68..c81c4990 100644
          const u32 off = v & 0xFFFFFFu, idx = off / 16u;
          /* GCM_REPORT_LOG=1: every report command, uncapped (how
           * many queries a frame issues, and of which type). */
-@@ -3749,6 +3756,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
+@@ -3749,6 +3760,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
              park_off = 0;
  
          if ((w & 0xFFFF0000u) == 0xFEAD0000u) {
@@ -997,7 +1008,7 @@ index 5fc16a68..c81c4990 100644
              /* lv1 driver flip: statically-linked libgcm cellGcmSetFlip writes
               * this word into the FIFO instead of calling any import. Fire the
               * flip (status/count/handler) and STOP this drain so the ticker's
-@@ -3918,7 +3926,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
+@@ -3918,7 +3930,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
                 * The end of the pass, where get is otherwise published, can
                 * come tens of milliseconds later. GCM_GET_EQ_PUT keeps its
                 * own value. */
@@ -1006,7 +1017,7 @@ index 5fc16a68..c81c4990 100644
              continue;
          }
          /* A park we were watching has been patched: say so, with the new word. */
-@@ -4527,6 +4535,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
+@@ -4527,6 +4539,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
          }
      }
  
@@ -1591,7 +1602,7 @@ index fa280dbe..3ac0bf2c 100644
              cl->Dispatch((s_hud_w + 7) / 8, (s_hud_h + 7) / 8, 1);
              uav_barrier(cl, s_hud);
 diff --git a/libs/video/rsx_draw_engine.c b/libs/video/rsx_draw_engine.c
-index 11871a87..de2ac10a 100644
+index 11871a87..ee7a7195 100644
 --- a/libs/video/rsx_draw_engine.c
 +++ b/libs/video/rsx_draw_engine.c
 @@ -10,6 +10,7 @@
@@ -2084,7 +2095,17 @@ index 11871a87..de2ac10a 100644
          g.be->draw(g.be->user, topology, draw_verts, uploaded, layout.stride,
                     indexed ? draw_indices : NULL, indexed ? n_draw : 0);
      /* Counted only when the draw ran the guest's OWN programs, which is what
-@@ -6695,6 +6904,12 @@ static void eng_surface_dump_now(void)
+@@ -6586,7 +6795,8 @@ static u32 eng_present_surface(u32 buffer_id)
+         const eng_display_buffer* d = &g.display_buffers[buffer_id];
+         for (u32 i = 0; i < g.n_surfaces; i++)
+             if (g.surfaces[i].handle && g.surfaces[i].location == d->location &&
+-                g.surfaces[i].offset == d->offset)
++                g.surfaces[i].offset == d->offset &&
++                g.surfaces[i].pitch != 64u)   /* not a depth-only pass's dummy parked there */
+                 return i;
+     }
+     return eng_current_surface();
+@@ -6695,6 +6905,12 @@ static void eng_surface_dump_now(void)
                  sum[0] / n, sum[1] / n, sum[2] / n, mx[0], mx[1], mx[2], nan);
          if (fp16 || !f32) fprintf(stderr, " alpha mean=%.4g min=%.4g max=%.4g", asum / n, amin, amax);   /* RGBA8 too: an RGBM-style target keeps its scale there */
          fprintf(stderr, " -> %s\n", path);
@@ -2097,8 +2118,60 @@ index 11871a87..de2ac10a 100644
          /* An FP16 target's alpha as its own image, scaled to its maximum:
           * UE3 on PS3 keeps scene depth there. */
          if (fp16 && amax > 0) {
+@@ -7336,6 +7552,51 @@ void rsx_draw_engine_flush(void)
+     }
+ }
+ 
++/* A surface the engine draws lives on the GPU only, so a transfer engine that
++ * copies out of its guest address copies whatever those bytes held before --
++ * zeros, in Persona 5: it freezes the last picture of a battle (the scene with
++ * the hero) with one NV3089 blit and lays that copy behind the results, which
++ * came out black. Before such a blit, put the drawn picture where the blit
++ * will read it. Waits for the GPU, so once per picture: nothing is read again
++ * until something more has been drawn. RSX_BLIT_WRITEBACK=0 turns it off. */
++int rsx_draw_engine_surface_to_guest(u32 location, u32 offset, u32 pitch)
++{
++    static int on = -1;
++    if (on < 0) { const char* e = getenv("RSX_BLIT_WRITEBACK"); on = !(e && *e == '0'); }
++    if (!on || !g.ready || !g.be || !g.be->readback || !pitch) return 0;
++    u32 found = ENG_INVALID;
++    for (u32 i = 0; i < g.n_surfaces; i++) {
++        const eng_surface* sf = &g.surfaces[i];
++        if (!sf->handle || sf->location != location || sf->fmt != RSX_BE_FMT_R8G8B8A8 ||
++            sf->pitch != pitch || pitch < sf->w * 4u || offset < sf->offset ||
++            offset - sf->offset >= pitch * sf->h) continue;
++        /* Not drawn for a while: the title may have put something else there. */
++        if (g.frames - sf->last_use > 2u) continue;
++        if (found == ENG_INVALID || sf->last_use > g.surfaces[found].last_use) found = i;
++    }
++    if (found == ENG_INVALID) return 0;
++    const eng_surface* sf = &g.surfaces[found];
++    static u32 last_off, last_draws, last_frame; static int have;
++    const u32 draws = g.guest_draws;
++    if (have && last_off == sf->offset && last_draws == draws && last_frame == g.frames) return 1;
++    const u32 ea = cellGcmResolveLocated(location == RSX_LOCATION_LOCAL, sf->offset);
++    u8* buf = ea ? (u8*)malloc((size_t)sf->w * sf->h * 4u) : NULL;
++    if (!buf) return 0;
++    rsx_draw_engine_flush();
++    g.be->readback(g.be->user, sf->handle, 0, 0, sf->w, sf->h, buf, sf->w * 4u);
++    for (u32 y = 0; y < sf->h; y++) {
++        u8* d = vm_base + ea + (size_t)y * pitch;
++        const u8* q = buf + (size_t)y * sf->w * 4u;
++        for (u32 x = 0; x < sf->w; x++, q += 4, d += 4) { d[0] = q[3]; d[1] = q[0]; d[2] = q[1]; d[3] = q[2]; }
++    }
++    free(buf);
++    have = 1; last_off = sf->offset; last_draws = draws; last_frame = g.frames;
++    static u32 logs = 0;
++    if (PS3_LOG_FIRST(logs, 16))
++        fprintf(stderr, "[rsx engine] f%u: surface 0x%08X %ux%u written back for a blit\n", g.frames, sf->offset, sf->w, sf->h);
++    return 1;
++}
++
+ void rsx_draw_engine_present(void)
+ {
+     /* A host that drives the flip itself gets whichever buffer the guest's
 diff --git a/libs/video/rsx_draw_engine.h b/libs/video/rsx_draw_engine.h
-index d6b03c34..96bd8798 100644
+index d6b03c34..b6fe9671 100644
 --- a/libs/video/rsx_draw_engine.h
 +++ b/libs/video/rsx_draw_engine.h
 @@ -237,6 +237,16 @@ typedef struct rsx_draw_backend {
@@ -2156,6 +2229,16 @@ index d6b03c34..96bd8798 100644
  
  /* A port's post-processor for decompiled fragment program HLSL. Called at
   * pipeline creation (after rsx_fp_decompile_buffered_ex, when no file in
+@@ -568,6 +595,9 @@ void rsx_draw_engine_set_display_buffer(u32 buffer_id, u32 location, u32 offset,
+ /* The guest's SET_REFERENCE sync point: submit and wait, so a title spinning
+  * on its fence sees the GPU catch up. */
+ void rsx_draw_engine_flush(void);
++/* Put the picture of the drawn surface that holds `offset` into guest memory,
++ * for a transfer engine about to copy it. 1 when there was one. */
++int rsx_draw_engine_surface_to_guest(u32 location, u32 offset, u32 pitch);
+ /* Finish the GPU work behind any occlusion reports handed to the backend and
+  * write their counts into the report area now (no-op when none are out). */
+ void rsx_draw_engine_sync_queries(void);
 diff --git a/libs/video/rsx_fp_decompiler.c b/libs/video/rsx_fp_decompiler.c
 index 6b74ecea..ba4ced2f 100644
 --- a/libs/video/rsx_fp_decompiler.c
