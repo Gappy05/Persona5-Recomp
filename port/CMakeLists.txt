@@ -186,6 +186,7 @@ add_executable(${PROJECT_NAME}
     overlay.cpp
     autoboot.c
     cadence.cpp
+    portraits.cpp
     scripts60.cpp
     prof.c
     priority.c

@@ -14,6 +14,7 @@ Tout ce qu'il faut pour continuer seul, à part votre disque. À lire aussi : [R
 |---|---|
 | `port/main.cpp` | démarrage, horloge du vblank, touches |
 | `port/cadence.cpp`, `port/scripts60.cpp` | 30 ou 60 FPS |
+| `port/portraits.cpp` | portraits des dialogues nets au-dessus de 720p |
 | `port/overlay.cpp`, `port/autoboot.c` | compteur de FPS, arrivée directe au menu |
 | `patches/ps3recomp-ce.patch` | toutes nos corrections du toolkit, sur le commit `59e4dda88` |
 | `lanceur/` | `LANCER.bat`, `REGLAGES.txt`, et le lanceur (`src/lanceur.c`) |
@@ -57,12 +58,10 @@ essayer en `P5_FPS=30` : une énigme du 2e palais et des ascenseurs du 5e.
 
 ## À faire, dans l'ordre
 
-1. **Portraits des dialogues** : bruit noir par-dessus, vu sur RX 7600 en 1440p (`RSX_SCALE=2`) et 60 FPS. Premier essai :
-   `RSX_SCALE=1`. Ensuite `RSX_ASYNC_RESERVE=0`, puis une capture (F5) rejouée avec `rsx_replay`.
-2. Baisses de FPS des premières minutes (35 à 50) : sans doute la préparation des shaders, pas confirmé.
-3. Finir le premier palais, puis avancer dans l'histoire.
-4. Manettes PS4 et PS5 dans la version de l'installateur : il y manque SDL3.
-5. Linux et Steam Deck, d'abord par Proton.
+1. Baisses de FPS des premières minutes (35 à 50) : sans doute la préparation des shaders, pas confirmé.
+2. Finir le premier palais, puis avancer dans l'histoire.
+3. Manettes PS4 et PS5 dans la version de l'installateur : il y manque SDL3.
+4. Linux et Steam Deck, d'abord par Proton.
 
 **Ne pas repartir de la branche `v32-a-tester`** : la v33, sans doute issue d'elle, exécutait mal un job audio et plantait au
 démarrage. Ses optimisations SPU sont à revoir une par une.

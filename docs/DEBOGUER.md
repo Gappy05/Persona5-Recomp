@@ -37,6 +37,7 @@ Les captures contiennent des données du jeu : ne pas les publier.
 | 8 FPS alors que les fils SPU dorment | le drapeau `isSync` d'un push ne crée **pas** d'ordre entre les jobs ; seul `PushSync(tagMask)` le fait |
 | Jobs lents malgré `--regcache` | les 128 registres étaient sauvés et rechargés à chaque étiquette pour tester une interruption |
 | Le jeu va trop vite au-delà de 30 FPS | le moteur avance d'un pas par image. L'attente GPU de la PS3 (label `0x5A0`, `GCM_SEMA_ACQUIRE`) fait tomber à 20 FPS dès qu'une image dépasse un peu : la cadence est donc tenue à l'horloge. Voir `port/cadence.cpp` |
+| Bruit noir sur les portraits à partir de `RSX_SCALE=1.5` | un portrait est fait de deux textures superposées, dont une pleine de trous noirs que le filtre étale : `port/portraits.cpp` les fusionne avant l'envoi. `P5_PORTRAITS=0` pour comparer |
 
 ## Mesurer et comparer en jeu
 
