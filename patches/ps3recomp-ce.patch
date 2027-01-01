@@ -1348,7 +1348,7 @@ index fa280dbe..3ac0bf2c 100644
              cl->Dispatch((s_hud_w + 7) / 8, (s_hud_h + 7) / 8, 1);
              uav_barrier(cl, s_hud);
 diff --git a/libs/video/rsx_draw_engine.c b/libs/video/rsx_draw_engine.c
-index 11871a87..9c975546 100644
+index 11871a87..984ca904 100644
 --- a/libs/video/rsx_draw_engine.c
 +++ b/libs/video/rsx_draw_engine.c
 @@ -10,6 +10,7 @@
@@ -1720,7 +1720,37 @@ index 11871a87..9c975546 100644
          if (vf_mode == 2) {
              static u8* ref_buf; static u64 ref_cap;
              static unsigned long draws, bad_draws, bad_bytes;
-@@ -6028,12 +6200,16 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -5141,6 +5313,11 @@ static void eng_own_mips_sampler(rsx_be_sampler_desc* s)
+     s->min_linear = 1; s->mip_present = 1; s->mip_linear = 1;
+     s->min_lod = 0.0f; s->max_lod = 15.0f;
+ }
++static void eng_standin_sampler(rsx_be_sampler_desc* s, u32 flags)
++{
++    if (flags & RSX_STANDIN_OWN_MIPS) eng_own_mips_sampler(s);
++    if (flags & RSX_STANDIN_CLAMP) s->wrap_s = s->wrap_t = 3;   /* CLAMP_TO_EDGE */
++}
+ 
+ /* An own-target copy that only its alpha is read from.
+  *
+@@ -5255,7 +5432,7 @@ static u32 sink_bind_textures(const u32* target_slots, u32 n_targets,
+             if (e->handle) {
+                 e->last_use_serial = ++g.texture_use_serial;
+                 textures[u] = e->handle;
+-                if (e->standin_flags & RSX_STANDIN_OWN_MIPS) eng_own_mips_sampler(&samplers[u]);
++                if (e->standin_flags) eng_standin_sampler(&samplers[u], e->standin_flags);
+                 continue;
+             }
+         }
+@@ -5414,7 +5591,7 @@ static u32 sink_bind_textures(const u32* target_slots, u32 n_targets,
+                                        t.width, t.height, t.mipmaps, t.pitch,
+                                        (int)t.cubemap, t.remap & 0xFFFFu,
+                                        (t.dimension == 3 && !t.cubemap) ? t.depth : 1u);
+-        if (textures[u] && (s_slot_standin_flags & RSX_STANDIN_OWN_MIPS)) eng_own_mips_sampler(&samplers[u]);
++        if (textures[u] && s_slot_standin_flags) eng_standin_sampler(&samplers[u], s_slot_standin_flags);
+         if (plain && textures[u] && s_tex_entry != ENG_INVALID && base_fmt != RSX_TEX_FMT_DEPTH24_D8 &&
+             g.textures[s_tex_entry].last_hash_frame == g.frames) {
+             bound[u].rev = s_unit[u].rev; bound[u].targets = s_targets_gen; bound[u].frame = g.frames;
+@@ -6028,12 +6205,16 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
      }
  
      if (indexed && !vce) {
@@ -1737,7 +1767,7 @@ index 11871a87..9c975546 100644
      }
      if (vc_check) {
          const int same = vc_check->n_verts == dc.n_verts && vc_check->stride == layout.stride &&
-@@ -6122,6 +6298,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6122,6 +6303,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
          }
      }
  #endif
@@ -1745,7 +1775,7 @@ index 11871a87..9c975546 100644
      rsx_vp_set_epilogue_branch_bits(xf, rsx_dsp_reg(&g.rsx, 0x1FF8u));
      /* The 8 KB block is staged again only when a constant, the viewport or
       * the point size changed since the last draw; otherwise the backend
-@@ -6193,7 +6370,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6193,7 +6375,9 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
                for (u32 k = 0; k < g.fp_constants.count; k++) {
                    const float* c = (const float*)g.fp_constants.values[k];
                    fprintf(stderr, " c%u=(%.6g %.6g %.6g %.6g)", k, c[0], c[1], c[2], c[3]); }
@@ -1755,7 +1785,7 @@ index 11871a87..9c975546 100644
                const char* td = getenv("RSX_FPCONST_TEXDUMP");
                for (u32 u = 0; u < RSX_DSP_NUM_TEXTURES; u++) {
                    rsx_dsp_texture t; rsx_dsp_get_texture(&g.rsx, u, &t);
-@@ -6227,7 +6406,12 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6227,7 +6411,12 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
        const u32 win = wpos_window ? rsx_dsp_reg(&g.rsx, 0x1D88) : 0u;
        alpha[1] = ((win >> 12) & 0xFu) ? (float)(win & 0xFFFu) : 0.0f;
        alpha[2] = ((win >> 16) & 0xFu) ? -0.5f : 0.0f;
@@ -1769,7 +1799,7 @@ index 11871a87..9c975546 100644
      if (point_key) {
          float* grid = (float*)(fp_block + fp_base_rows * 16u);
          rsx_point_sprite_grid(1u, 1u, grid);
-@@ -6370,7 +6554,11 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
+@@ -6370,7 +6559,11 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
      if (vce && vce->buf)
          g.be->draw_buffer(g.be->user, topology, vce->buf, 0, uploaded,
                            layout.stride, vce->ib_off, indexed ? n_draw : 0);
@@ -1782,7 +1812,7 @@ index 11871a87..9c975546 100644
          g.be->draw(g.be->user, topology, draw_verts, uploaded, layout.stride,
                     indexed ? draw_indices : NULL, indexed ? n_draw : 0);
      /* Counted only when the draw ran the guest's OWN programs, which is what
-@@ -6695,6 +6883,12 @@ static void eng_surface_dump_now(void)
+@@ -6695,6 +6888,12 @@ static void eng_surface_dump_now(void)
                  sum[0] / n, sum[1] / n, sum[2] / n, mx[0], mx[1], mx[2], nan);
          if (fp16 || !f32) fprintf(stderr, " alpha mean=%.4g min=%.4g max=%.4g", asum / n, amin, amax);   /* RGBA8 too: an RGBM-style target keeps its scale there */
          fprintf(stderr, " -> %s\n", path);
@@ -1796,7 +1826,7 @@ index 11871a87..9c975546 100644
           * UE3 on PS3 keeps scene depth there. */
          if (fp16 && amax > 0) {
 diff --git a/libs/video/rsx_draw_engine.h b/libs/video/rsx_draw_engine.h
-index d6b03c34..6498b315 100644
+index d6b03c34..e7e0becd 100644
 --- a/libs/video/rsx_draw_engine.h
 +++ b/libs/video/rsx_draw_engine.h
 @@ -237,6 +237,16 @@ typedef struct rsx_draw_backend {
@@ -1828,6 +1858,17 @@ index d6b03c34..6498b315 100644
      /* Optional: vertex and index data the engine keeps across frames.
       * buffer_wrap takes ownership of `data` -- page-aligned, `bytes` a whole
       * number of pages -- and frees it once the buffer has been released and
+@@ -492,6 +507,10 @@ typedef struct rsx_texture_standin {
+  * whatever the guest's min filter and LOD range say (they describe the
+  * original's chain, often a single level). */
+ #define RSX_STANDIN_OWN_MIPS 1u
++/* Clamp at the edges, whatever the guest's wrap says: a picture drawn texel
++ * for pixel never reads past its edge on the console, and wraps to its
++ * opposite side once the internal resolution is higher. */
++#define RSX_STANDIN_CLAMP    2u
+ typedef int (*rsx_texture_standin_fn)(void* user, u32 fmt, u32 w, u32 h, u32 levels,
+                                       const u8* bytes, u32 span,
+                                       rsx_texture_standin* out);
 diff --git a/libs/video/rsx_fp_decompiler.c b/libs/video/rsx_fp_decompiler.c
 index 6b74ecea..ba4ced2f 100644
 --- a/libs/video/rsx_fp_decompiler.c

@@ -89,6 +89,22 @@ static void merge(const uint8_t* base, const uint8_t* detail, uint32_t w, uint32
                 memcpy(o + 1, rgb, 3);
             }
         }
+    /* The colour of a transparent texel is black: between two texels the filter would mix it in and draw a dark edge.
+     * Next to the picture it takes its neighbours' colour instead, and stays transparent. */
+    for (int y = 0; y < (int)h; y++)
+        for (int x = 0; x < (int)w; x++) {
+            uint8_t* o = out + (y * (int)w + x) * 4;
+            if (o[0]) continue;
+            uint32_t n = 0, sum[3] = {0, 0, 0};
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    const int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= (int)w || ny >= (int)h) continue;
+                    const uint8_t* q = out + (ny * (int)w + nx) * 4;
+                    if (q[0]) { n++; for (int k = 0; k < 3; k++) sum[k] += q[1 + k]; }
+                }
+            if (n) for (int k = 0; k < 3; k++) o[1 + k] = (uint8_t)(sum[k] / n);
+        }
 }
 
 static Seen* seen(uint32_t loc, uint32_t off)
@@ -99,7 +115,7 @@ static Seen* seen(uint32_t loc, uint32_t off)
 
 static int standin(void*, u32 fmt, u32 w, u32 h, u32 levels, const u8* src, u32 span, rsx_texture_standin* out)
 {
-    if ((fmt != DXT1 && fmt != DXT5) || levels > 1 || w < 64 || h < 64 || ((w | h) & 3)) return 0;
+    if ((fmt != DXT1 && fmt != DXT5) || levels > 1 || w < 8 || h < 8 || ((w | h) & 3)) return 0;
     const rsx_texture_standin_ctx* at = rsx_draw_engine_standin_ctx();
     const uint32_t n5 = w * h, n1 = n5 / 2;
 
@@ -134,6 +150,7 @@ static int standin(void*, u32 fmt, u32 w, u32 h, u32 levels, const u8* src, u32 
     }
     s->detail = hd;
     out->bytes = m->px; out->fmt = ARGB_LINEAR; out->w = w; out->h = h; out->levels = 1; out->pitch = w * 4;
+    out->flags = RSX_STANDIN_CLAMP;
     return 1;
 }
 

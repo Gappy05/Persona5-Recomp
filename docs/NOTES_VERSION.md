@@ -1,4 +1,4 @@
-Deuxième bêta : **les portraits des dialogues sont nets** au-dessus de 720p. Si vous avez déjà la première, décompressez celle-ci par-dessus, puis relancez **Installer** avec le même ISO.
+Troisième bêta : **portraits des dialogues** au-dessus de 720p, le bruit noir a disparu (bêta 2) et les bords sombres sont corrigés (bêta 3). Si vous avez déjà une bêta, décompressez celle-ci par-dessus, puis relancez **Installer** avec le même ISO.
 
 **Votre propre disque européen (`BLES02247`) est nécessaire**, en ISO déchiffrée : aucun fichier du jeu n'est fourni, le jeu est compilé sur votre PC.
 
@@ -12,7 +12,7 @@ Deuxième bêta : **les portraits des dialogues sont nets** au-dessus de 720p. S
 
 ---
 
-Second beta: **dialogue portraits are now clean** above 720p. If you already have the first one, unzip this one over it and run **Install** again with the same ISO.
+Third beta: **dialogue portraits** above 720p, the black noise is gone (beta 2) and dark edges are fixed (beta 3). If you already have a beta, unzip this one over it and run **Install** again with the same ISO.
 
 **You need your own European disc (`BLES02247`)**, as a decrypted ISO: no game file is included, the game is compiled on your PC.
 

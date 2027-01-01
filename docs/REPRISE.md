@@ -58,10 +58,13 @@ essayer en `P5_FPS=30` : une énigme du 2e palais et des ascenseurs du 5e.
 
 ## À faire, dans l'ordre
 
-1. Baisses de FPS des premières minutes (35 à 50) : sans doute la préparation des shaders, pas confirmé.
-2. Finir le premier palais, puis avancer dans l'histoire.
-3. Manettes PS4 et PS5 dans la version de l'installateur : il y manque SDL3.
-4. Linux et Steam Deck, d'abord par Proton.
+1. **Clignement des yeux dans les portraits** : avec la bêta 2, une bande noire apparaissait à gauche, en 1440p. La bêta 3
+   corrige une cause reproduite sur une image de test (le filtre lisait le bord opposé de la texture), à confirmer en jeu.
+   Sinon, capturer un clignement : F5 avec `RSX_CAPTURE_FRAMES=300`, puis `rsx_replay` avec `RSX_DRAW_TRACE_FRAME`.
+2. Baisses de FPS des premières minutes (35 à 50) : sans doute la préparation des shaders, pas confirmé.
+3. Finir le premier palais, puis avancer dans l'histoire.
+4. Manettes PS4 et PS5 dans la version de l'installateur : il y manque SDL3.
+5. Linux et Steam Deck, d'abord par Proton.
 
 **Ne pas repartir de la branche `v32-a-tester`** : la v33, sans doute issue d'elle, exécutait mal un job audio et plantait au
 démarrage. Ses optimisations SPU sont à revoir une par une.
