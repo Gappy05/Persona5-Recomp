@@ -2894,6 +2894,37 @@ index c37e47c7..359004ac 100644
              if (!t_timer)
                  t_timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
                                                   TIMER_ALL_ACCESS);
+diff --git a/tools/ppu_lifter.py b/tools/ppu_lifter.py
+index f65d81f5..0400193f 100644
+--- a/tools/ppu_lifter.py
++++ b/tools/ppu_lifter.py
+@@ -1403,8 +1403,13 @@ def load_insn_patches(path: str) -> dict[int, tuple[int, int, str]]:
+             sys.exit(f"[ppu_lifter] {path}: guard {guard!r} is not a C identifier")
+         if addr & 3 or addr in out:
+             sys.exit(f"[ppu_lifter] {path}: bad or duplicate address 0x{addr:08X}")
+-        out[addr] = (int(str(e["orig"]), 0) & 0xFFFFFFFF,
+-                     int(str(e["new"]), 0) & 0xFFFFFFFF, guard)
++        # "call" instead of "new": a native `extern "C" void fn(ppu_context*)` of the
++        # port stands in for the instruction (a change one instruction cannot hold).
++        call = str(e.get("call", ""))
++        if call and not re.fullmatch(r"[A-Za-z_]\w*", call):
++            sys.exit(f"[ppu_lifter] {path}: call {call!r} is not a C identifier")
++        orig = int(str(e["orig"]), 0) & 0xFFFFFFFF
++        out[addr] = (orig, call or int(str(e["new"]), 0) & 0xFFFFFFFF, guard)
+     return out
+ 
+ 
+@@ -2348,6 +2353,10 @@ class PPULifter:
+             raise ValueError(f"insn patch at 0x{insn.addr:08X}: the input has "
+                              f"0x{(insn.raw or 0):08X}, the patch expects 0x{orig:08X} "
+                              f"(wrong binary for this patch set?)")
++        if isinstance(new, str):
++            orig_c = self._translate(insn, func) or ";"
++            return (f"if ({guard}) {{ extern void {new}(ppu_context*); {new}(ctx); }} else {{ {orig_c} }}"
++                    f"  /* insn patch 0x{insn.addr:08X}: {orig:08X} -> {new} */")
+         if (new >> 26) in (16, 17, 18, 19):
+             raise ValueError(f"insn patch at 0x{insn.addr:08X}: the replacement "
+                              f"0x{new:08X} is a branch/sc/CR op; not supported")
 diff --git a/tools/spu_regcache.py b/tools/spu_regcache.py
 index ff84ee8b..edff5c5d 100644
 --- a/tools/spu_regcache.py

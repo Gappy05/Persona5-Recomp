@@ -103,7 +103,7 @@ if (-not (Test-Path $Elf)) {
 }
 
 Write-Etape '4/6 Recompilation du code du jeu'
-$empreinte = "$version $((Get-FileHash $Elf -Algorithm SHA256).Hash) $((Get-FileHash "$Port\lift_jobs.py").Hash)"
+$empreinte = "$version $((Get-FileHash $Elf -Algorithm SHA256).Hash) $((Get-FileHash "$Port\lift_jobs.py").Hash) $((Get-FileHash "$Port\fps60.json").Hash)"
 $temoin = Join-Path $Gen 'version.txt'
 if (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $empreinte -or -not (Test-Path "$Port\jobs\p5_jobs.c")) {
     $t = "$Ce\tools"
@@ -112,7 +112,8 @@ if (-not (Test-Path $temoin) -or (Get-Content $temoin) -ne $empreinte -or -not (
     $fin = & $Python "$PSScriptRoot\outils\fin_du_code.py" $Elf
     if ($LASTEXITCODE -ne 0) { throw "Sections de l'EBOOT illisibles." }
     Invoke-Outil $Python @("$t\ppu_lifter.py", $Elf, '--functions', "$Gen\analyse\EBOOT.functions.json",
-        '--hle-stubs', "$Gen\analyse\EBOOT.imports.json", '--code-end', $fin, '--chunks', '96', '-o', "$Gen\recompiled")
+        '--hle-stubs', "$Gen\analyse\EBOOT.imports.json", '--code-end', $fin, '--chunks', '96',
+        '--insn-patches', "$Port\fps60.json", '-o', "$Gen\recompiled")
     Invoke-Outil $Python @("$Port\lift_jobs.py", $Elf, $t, "$Port\jobs", '--regcache')
     Set-Content $temoin $empreinte
 }

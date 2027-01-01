@@ -186,6 +186,7 @@ add_executable(${PROJECT_NAME}
     overlay.cpp
     autoboot.c
     cadence.cpp
+    scripts60.cpp
     prof.c
     priority.c
     ${PS3RECOMP_SCAFFOLD}

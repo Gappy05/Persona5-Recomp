@@ -7,8 +7,9 @@
  * misses its vblank by little waits for the next. So the rate is held here, by the clock.
  *
  *   P5_FPS=30   the console's rate and speed (default)
- *   P5_FPS=60   experimental: most timers follow the rate, but some do not (the title camera moves twice as
- *               fast, the menu waits twice as long)
+ *   P5_FPS=60   twice the rate at the same speed: every step of time the RPCS3 "60 FPS" patch (TGEnigma, rexis)
+ *               lists is halved, in memory for the constants (fps60_data.h) and in the lifted code for the
+ *               instructions (fps60.json, switched by g_p5_60). Both come from outils/patch_60fps.py
  *   P5_FPS=0    no limit: the game speeds up with the frame rate, to measure performance only */
 #ifdef _WIN32
 #include <windows.h>
@@ -16,6 +17,10 @@
 #include <stdlib.h>
 #include "port_extension.h"
 #include "ppu_memory.h"
+#include "fps60_data.h"
+
+extern "C" int g_p5_60;
+int g_p5_60 = 0;   /* the guard of every instruction in fps60.json */
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
@@ -34,6 +39,17 @@ static void prepare(const char*)
     }
     fprintf(stderr, "[cadence] P5_FPS=%d\n", s_fps);
     if (!getenv("PS3RECOMP_FRAME_QPC")) _putenv_s("PS3RECOMP_FRAME_QPC", "1");   /* GetTickCount moves by 15.6 ms */
+}
+
+/* The guest image is loaded, nothing has run yet. */
+static void start(const char*)
+{
+    if (s_fps != 60) return;
+    unsigned done = 0;
+    for (const auto& c : kStep60)
+        if (vm_read32(c.addr) == c.at30) { vm_write32(c.addr, c.at60); ++done; }
+    g_p5_60 = 1;
+    fprintf(stderr, "[cadence] 60: %u of %u steps of time halved\n", done, (unsigned)(sizeof kStep60 / sizeof *kStep60));
 }
 
 static void frame_poll(void)
@@ -77,6 +93,7 @@ struct p5_cadence_init {
     {
         PortExtensionCallbacks c = {};
         c.prepare = prepare;
+        c.start = start;
         c.frame_poll = frame_poll;
         port_extension_register(&c);
     }

@@ -32,8 +32,14 @@ git apply <ce dépôt>/patches/ps3recomp-ce.patch
 ```bash
 python3 ps3recomp-ce/tools/ppu_loader.py EBOOT.elf -o out/
 python3 ps3recomp-ce/tools/ppu_lifter.py EBOOT.elf \
-    --functions out/EBOOT.functions.json --hle-stubs out/EBOOT.imports.json --output recompiled/
+    --functions out/EBOOT.functions.json --hle-stubs out/EBOOT.imports.json \
+    --code-end $(python3 outils/fin_du_code.py EBOOT.elf) --chunks 33 \
+    --insn-patches port/fps60.json --output recompiled/
 ```
+
+Sans `--code-end`, des données sont prises pour du code : 1,5 Go de sources fausses. `port/fps60.json` contient les
+instructions du mode 60 images par seconde, choisies à l'exécution par `P5_FPS`. Il vient, avec `port/fps60_data.h`, du
+patch RPCS3 de TGEnigma et rexis, par `outils/patch_60fps.py`, qui vérifie chaque valeur d'origine dans l'EBOOT.
 
 Résultat attendu : 33 fichiers `ppu_recomp_NNN.cpp`, 36 093 fonctions, environ 317 Mo.
 

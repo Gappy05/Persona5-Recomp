@@ -54,6 +54,10 @@ ses données. Vue sur un SSD externe en USB, avant et après ce changement.
 
 ## En cours
 
+- Mode 60 images par seconde à vitesse normale (`P5_FPS=60`, v34) : démarre sous Wine, pas encore vérifié en jeu.
+  Si une image dépasse 16,7 ms, le jeu ralentit au lieu de sauter une image
+- Ne pas repartir de la branche `v32-a-tester` : la v33, sans doute issue d'elle, exécutait mal le premier job audio
+  (`[mfc] REJECTED`), d'où un plantage au démarrage, à 30 comme à 60
 - Derniers passages sous 60 FPS dans les ruelles : le fil principal du jeu attend ses ouvriers `gfdJobQueueFiberWorker`
   4 à 7 ms par image (`PS3_FTRACE`). Point le plus lourd : devant l'Old Apartment (3 000 jobs par image).
   Le fil RSX (13 ms) et un job d'animation `00C7E780` (1 à 1,4 ms, seul sur le chemin critique) y limitent tout

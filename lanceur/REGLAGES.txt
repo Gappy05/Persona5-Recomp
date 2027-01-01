@@ -7,8 +7,8 @@ RSX_DISPLAY=windowed
 # Le premier passage dans un nouveau lieu peut saccader, le temps de preparer les shaders.
 RSX_SCALE=1
 
-# Vitesse : 30 comme sur PS3. 60 est experimental, certaines animations vont trop vite.
-P5_FPS=30
+# Images par seconde : 60, ou 30 comme sur PS3. Le jeu va a la meme vitesse dans les deux cas.
+P5_FPS=60
 
 # Compteur de FPS au demarrage : 1 ou 0 (F3 en jeu)
 P5_OVERLAY=1
