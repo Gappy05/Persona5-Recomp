@@ -318,13 +318,13 @@ else()
     # renderer, the animation and the scene code, 85% of what the PPU threads do in town,
     # are in 026;027;030: those three alone build half an hour faster.
     # P5_PPU_HOT= (empty) builds them as the others.
-    set(P5_PPU_HOT "000;001;002;003;004;005;006;007;008;009;010;011;012;013;014;015;016;017;018;019;020;021;022;023;024;025;026;027;028;029;030;031;032" CACHE STRING "Lifted PPU units compiled at -O2 for x86-64-v3")
-    foreach(u ${P5_PPU_HOT})
-        foreach(f ${RECOMP_SOURCES})
-            if(f MATCHES "ppu_recomp_${u}\\.cpp$")
-                set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off;-O2;-march=x86-64-v3")
-            endif()
-        endforeach()
+    # "all" whatever the number of chunks the lifter was asked for (--chunks).
+    set(P5_PPU_HOT "all" CACHE STRING "Lifted PPU units compiled at -O2 for x86-64-v3: all, or a list such as 026;027;030")
+    foreach(f ${RECOMP_SOURCES})
+        if(f MATCHES "ppu_recomp_([0-9]+)\\.cpp$" AND
+           (P5_PPU_HOT STREQUAL "all" OR CMAKE_MATCH_1 IN_LIST P5_PPU_HOT))
+            set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-w;-ffp-contract=off;-O2;-march=x86-64-v3")
+        endif()
     endforeach()
 endif()
 
